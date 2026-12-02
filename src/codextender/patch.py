@@ -390,7 +390,7 @@ def _cache_key_for_request(metadata: object, system: object) -> str | None:
     session_id = _session_id_from_metadata(metadata)
     if session_id is None:
         return None
-    digest = hashlib.sha256(f"{session_id}\0{_system_text(system)}".encode("utf-8"))
+    digest = hashlib.sha256(f"{session_id}\0{_system_text(system)}".encode())
     return digest.hexdigest()[:32]
 
 
