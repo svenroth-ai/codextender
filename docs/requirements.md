@@ -35,6 +35,7 @@ implementation.
 | [FR-10](#fr-10-manual-restart) | Manual restart |
 | [FR-11](#fr-11-npx-distribution) | npx distribution |
 | [FR-12](#fr-12-liveness-and-model-discovery-for-external-tooling) | Liveness + model discovery for external tooling |
+| [FR-13](#fr-13-stable-prompt-cache-key-per-conversation) | Stable prompt-cache key per conversation |
 
 ---
 
@@ -211,5 +212,18 @@ models it currently offers, without having to talk to Codex directly.
 - `GET /v1/models` (with the master-key bearer token) returns the standard
   OpenAI list shape, one entry per currently-exposed alias, including
   `max_input_tokens`/`max_output_tokens` (see FR-06).
+## FR-13: Stable prompt-cache key per conversation
+
+Long Claude Code sessions resend a large, mostly unchanged prompt on every
+call. Codex serves the unchanged part from cache only when calls of one
+conversation are routed together, which it does by a `session_id` header.
+
+**Acceptance criteria**
+- Calls of one Claude Code session and agent carry the same key; another
+  session or another agent type (different system prompt) carries a different one.
+- The key is a hash. The session id is not sent in plain text.
+- A request without a session id is sent unchanged, without a key, and does
+  not fail.
+- `store: false`, `stream: true` and the deployment's own headers are kept.
 </content>
 </invoke>

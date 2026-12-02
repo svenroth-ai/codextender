@@ -4,6 +4,20 @@ All notable changes are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] - 2026-12-02
+
+### Added
+
+- A stable cache key per conversation. Codex only reuses a cached prompt
+  prefix when the request carries a `session_id` header; the body field
+  `prompt_cache_key` alone does nothing. codextender now sends one hashed
+  key as both, derived from Claude Code's session id and system prompt, so
+  each agent type gets its own key and the session id never leaves the
+  machine in plain text. In a live test with a 23'000-token prefix, 5 of 5
+  follow-up requests were served from cache (22'912 tokens each) with the
+  key, and 0 of 6 without it.
+- A pytest suite for the key derivation (`pip install -e ".[dev]"`).
+
 ## [0.4.0] - 2026-11-24
 
 ### Changed

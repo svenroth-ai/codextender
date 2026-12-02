@@ -30,14 +30,17 @@ jobs:
           python-version: "3.11"
 
       - name: Install
-        run: pip install -e . ruff
+        run: pip install -e ".[dev]" ruff
 
       - name: Ruff
         run: ruff check .
 
-      # All three LiteLLM patches must apply against the pinned version.
+      # All LiteLLM patches must apply against the pinned version.
       - name: Patch smoke test
         run: python -c "import sys; from codextender import patch; sys.exit(0 if patch.apply() else 1)"
+
+      - name: Unit tests
+        run: pytest -q
 
       - name: CLI starts
         run: codextender --help

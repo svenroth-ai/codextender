@@ -27,7 +27,7 @@ flowchart TB
 
     subgraph proxyproc["codextender process (single Python process)"]
         CLI["cli.py<br/>argparse, orchestration"]
-        PATCH["patch.py<br/>3 monkeypatches"]
+        PATCH["patch.py<br/>4 monkeypatches"]
         AUTH["auth.py<br/>read/refresh Codex OAuth"]
         REFRESH["refresh.py<br/>background thread"]
         CONFIG["config.py<br/>render LiteLLM YAML"]
@@ -61,7 +61,7 @@ flowchart TB
 ```
 
 **Single process, not client-server-plus-sidecar.** `cli.py` runs LiteLLM's
-proxy server *in the same Python process* that applied the three
+proxy server *in the same Python process* that applied the four
 `patch.py` monkeypatches — not as a subprocess via the `litellm` CLI binary.
 This is load-bearing: a patch only affects the process it was applied in, so
 shelling out to a separate `litellm` process would silently run unpatched.
@@ -92,7 +92,7 @@ sequenceDiagram
     end
 ```
 
-The three `patch.py` patches all sit on this one path, each closing a gap
+The four `patch.py` patches all sit on this one path, each closing a gap
 where Codex's Responses-API dialect diverges from what LiteLLM (correctly,
 per the documented standard) assumes. See `docs/requirements.md` FR-03/04/05
 and `patch.py`'s own module docstring for the verified root cause of each.
@@ -102,6 +102,15 @@ The system-prompt fold (FR-04) also strips Claude Code's
 before the text reaches `instructions`. Left in, it would put a different
 prefix in front of Codex on every turn and defeat prefix-based prompt
 caching on the backend. See `_strip_billing_header_line` in `patch.py`.
+
+The cache-key patch (FR-13) wraps the same handler as the force-streaming
+patch. It reads `session_id` from `metadata.user_id`, hashes it together
+with the billing-line-free system prompt (a subagent has its own system
+prompt, so each agent type gets its own key), and sets the result as the body field
+`prompt_cache_key` and as a `session_id` header. The header is merged into
+the deployment's own `extra_headers`, because LiteLLM would otherwise drop
+`originator` and `chatgpt-account-id`. Verified live: Codex ignores the body
+field on its own and caches by the header.
 
 ## Background token refresh
 
@@ -171,7 +180,7 @@ npm wrapper's `pip install --upgrade git+...`.
 
 ## Why litellm is pinned to an exact version
 
-All three `patch.py` monkeypatches target specific classes/methods inside
+All four `patch.py` monkeypatches target specific classes/methods inside
 LiteLLM's Anthropic-Responses translation internals — not LiteLLM's public
 API. Pinning (`pyproject.toml`) means a future LiteLLM release can't
 silently change those internals out from under the patches; a version bump
@@ -181,7 +190,7 @@ newer.
 
 `patch.py` also carries one diagnostic hook, `install_unknown_model_hint`,
 which appends an actionable sentence to LiteLLM's "Invalid model name" 400
-(the served aliases and the env var to set). It is not one of the three
+(the served aliases and the env var to set). It is not one of the four
 Codex-compatibility patches: it only changes an error message, and a failure
 to install it logs a warning instead of stopping startup. It targets
 `ProxyModelNotFoundError` and needs the same re-verification on a version

@@ -1,4 +1,4 @@
-"""Fix three Codex-dialect gaps in LiteLLM's Anthropic<->Responses translation.
+"""Fix four Codex-dialect gaps in LiteLLM's Anthropic<->Responses translation.
 
 All verified live against the real chatgpt.com/backend-api/codex endpoint
 (gpt-6-sol, 2026-09-22 for the first two, 2026-09-26 for the third):
@@ -42,11 +42,20 @@ All verified live against the real chatgpt.com/backend-api/codex endpoint
    those calls breaks -- silently blocking every tool call gated by auto
    mode (Bash included), not just the classifier request itself.
 
-None of the three is a LiteLLM bug -- all are correct per the documented
+4. Prompt-cache routing (see _inject_cache_key): verified live against the
+   Codex endpoint (gpt-6.2-sol, ~23'000-token prefix, 2026-12-02): a
+   body-level `prompt_cache_key` alone gives 0 cached tokens, even for
+   back-to-back identical requests. A `session_id` request header carrying a
+   stable value gives ~99 % cached tokens on the second request (22'912 of
+   22'954), reproducibly. LiteLLM 1.106.6 sends the body key (the raw Claude
+   Code session UUID) but no header. We derive one opaque, hashed key per
+   conversation and send it as both.
+
+None of the first three is a LiteLLM bug -- all are correct per the documented
 Responses API contract that non-Codex providers actually implement. They're
 Codex-specific gaps in its own dialect.
 
-Patch strategy for both: black-box, at a public method boundary, not a
+Patch strategy for all: black-box, at a public method boundary, not a
 reimplementation of LiteLLM's internal translation logic. This survives
 internal refactors as long as the wire-format shapes stay the same — which
 they must, since those shapes ARE the documented API contracts, not
@@ -61,6 +70,7 @@ from __future__ import annotations
 
 import functools
 import logging
+from collections.abc import Mapping
 
 logger = logging.getLogger("codextender.patch")
 
@@ -68,7 +78,7 @@ _PATCHED_ATTR = "_codextender_patched"
 
 
 def apply() -> bool:
-    """Apply all three Codex-compatibility patches. Returns True only if all
+    """Apply all four Codex-compatibility patches. Returns True only if all
     applied — callers should treat a False return as a hard startup error,
     not a silent no-op, since running unpatched means a broken tool-use loop,
     a hard 400 on every request against Codex, or every auto-mode classifier
@@ -298,6 +308,7 @@ def _patch_force_streaming() -> bool:
 
     @functools.wraps(original_async_handler)
     async def patched_async_handler(*args, stream: bool | None = False, **kwargs):
+        _inject_cache_key(kwargs)
         result = await original_async_handler(*args, stream=True, **kwargs)
         if stream:
             return result
@@ -310,6 +321,77 @@ def _patch_force_streaming() -> bool:
         "LiteLLMMessagesToResponsesAPIHandler.async_anthropic_messages_handler"
     )
     return True
+
+
+_CACHE_HEADER = "session_id"
+
+
+def _inject_cache_key(kwargs: dict) -> None:
+    """Add a per-conversation cache key to a handler call, in place.
+
+    Sets `prompt_cache_key` (body) and a `session_id` header (merged into the
+    deployment's own `extra_headers`, which LiteLLM would otherwise drop if we
+    replaced them). No session id in the request means no key: the request
+    goes out exactly as before. Never raises.
+    """
+    try:
+        key = _cache_key_for_request(kwargs.get("metadata"), kwargs.get("system"))
+        if key is None:
+            return
+        kwargs["prompt_cache_key"] = key
+        headers = kwargs.get("extra_headers")
+        kwargs["extra_headers"] = {**(headers if isinstance(headers, Mapping) else {}), _CACHE_HEADER: key}
+    except Exception:  # an optimisation must never fail the request
+        logger.debug("codextender: could not derive prompt cache key", exc_info=True)
+
+
+def _session_id_from_metadata(metadata: object) -> str | None:
+    """Claude Code's session id, from `metadata.user_id` (a JSON string)."""
+    import json as _json
+
+    if not isinstance(metadata, dict):
+        return None
+    user_id = metadata.get("user_id")
+    if isinstance(user_id, str):
+        try:
+            user_id = _json.loads(user_id)
+        except ValueError:
+            return None
+    if not isinstance(user_id, dict):
+        return None
+    session_id = user_id.get("session_id")
+    return session_id if isinstance(session_id, str) and session_id else None
+
+
+def _system_text(system: object) -> str:
+    """The system prompt as plain text, minus the per-request billing line."""
+    if isinstance(system, str):
+        text = system
+    elif isinstance(system, list):
+        text = "\n".join(
+            block["text"] for block in system
+            if isinstance(block, dict) and isinstance(block.get("text"), str)
+        )
+    else:
+        return ""
+    return _strip_billing_header_line(text)
+
+
+def _cache_key_for_request(metadata: object, system: object) -> str | None:
+    """Opaque key naming one conversation, or None without a session id.
+
+    Claude Code runs the main agent and each subagent under the same session
+    id but with different system prompts, so the key hashes both: calls of
+    one conversation share a key, a different agent type gets its own. SHA-256 keeps the
+    session id out of the request in plain text.
+    """
+    import hashlib
+
+    session_id = _session_id_from_metadata(metadata)
+    if session_id is None:
+        return None
+    digest = hashlib.sha256(f"{session_id}\0{_system_text(system)}".encode())
+    return digest.hexdigest()[:32]
 
 
 async def _aggregate_anthropic_sse_stream(sse_bytes_iter) -> dict:

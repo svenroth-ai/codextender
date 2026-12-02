@@ -24,8 +24,10 @@ What you get:
   after the machine wakes from suspend, not only when a request needs a
   fresh token.
 - **Prompt cache stays warm.** A header line Claude Code changes on every
-  request is stripped before the system prompt is forwarded, so repeated
-  turns keep a stable prefix for Codex's prompt caching.
+  request is stripped before the system prompt is forwarded, and each
+  conversation sends a stable hashed `session_id`, which Codex needs to
+  reuse its cache. Without it, long sessions re-read most of the prompt on
+  every call.
 - **Long sessions.** The real 1'050'000-token context window is reported to
   Claude Code, so it doesn't compact early.
 
@@ -116,7 +118,8 @@ non-obvious blockers, found by testing directly against the live endpoint:
 The patches all work the same way: call LiteLLM's real code unmodified, then
 correct the one thing that's wrong at a public method boundary, not a fork
 of LiteLLM's internals. See `src/codextender/patch.py` for the full writeup
-of all three (stop reason, system prompt role, non-streaming callers).
+of all four (stop reason, system prompt role, non-streaming callers, cache
+key).
 
 ## Install
 
