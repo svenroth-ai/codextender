@@ -6,14 +6,14 @@ the global instructions.
 ## What and how
 
 - **Stack**: Python 3.11+, a LiteLLM proxy (pinned exact version) with
-  three targeted monkeypatches. Windows PowerShell for autostart/restart.
+  four targeted monkeypatches. Windows PowerShell for autostart/restart.
   An npm wrapper (`npm/`) for distribution.
 - **Purpose**: run Claude Code against a Codex-plan subscription's models
   via a local Anthropic-compatible proxy. Full pitch in README.md.
 - **Install**: `pip install -e .`
 - **Run**: `codextender --port 4000`
-- **Test**: no automated test suite exists. See "Testing and verification"
-  below for how to actually verify a change.
+- **Test**: `pip install -e ".[dev]" && pytest` covers the cache-key
+  derivation only. See "Testing and verification" for real verification.
 
 ## Language and style
 
@@ -72,7 +72,7 @@ the global instructions.
 
 ## Testing and verification
 
-- There is no automated test suite in this repo. Verification means
+- The pytest suite covers pure helper logic only. Verification means
   actually running codextender and checking real behavior: start the
   proxy, send a request (curl or a real Claude Code session), and read
   the response, not just the code that should produce it.
