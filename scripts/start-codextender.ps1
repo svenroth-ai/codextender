@@ -24,7 +24,7 @@ param(
 
 $VbsPath = Join-Path $env:LOCALAPPDATA "codextender\start-codextender.vbs"
 $LogFile = Join-Path $env:LOCALAPPDATA "codextender\logs\codextender.log"
-$READY_TIMEOUT_MS = 15000
+$READY_TIMEOUT_MS = 45000
 $POLL_MS = 500
 
 Write-Host ''
