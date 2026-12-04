@@ -104,6 +104,8 @@ Both styles of caller need to keep working.
 - A streaming call is unaffected — still returns SSE, unchanged shape.
 - Both text and tool-use responses aggregate correctly for a non-streaming
   caller (text content and `tool_use` blocks with parsed `input`).
+- An upstream error or a stream that ends without a complete message is
+  reported as an error, not as a successful partial response.
 
 ## FR-06: Declare the real context window
 

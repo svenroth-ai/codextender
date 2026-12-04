@@ -407,10 +407,16 @@ async def _aggregate_anthropic_sse_stream(sse_bytes_iter) -> dict:
     blocks: dict[int, dict] = {}
     partial_json: dict[int, str] = {}
     usage_updates: dict = {}
+    stopped = failed = False
 
+    # Drain to EOF even after a terminal event so the upstream body can close.
     async for raw in sse_bytes_iter:
         for event in _parse_sse_events(raw):
             etype = event.get("type")
+            if etype == "error":
+                failed = True
+            if stopped or failed:
+                continue
             if etype == "message_start":
                 message = dict(event.get("message") or {})
             elif etype == "content_block_start":
@@ -447,13 +453,14 @@ async def _aggregate_anthropic_sse_stream(sse_bytes_iter) -> dict:
                 if isinstance(usage, dict):
                     usage_updates.update(usage)
             elif etype == "message_stop":
-                break
+                stopped = True
 
-    if message is None:
-        raise ValueError(
-            "codextender: aggregated an empty Codex response stream (no "
-            "message_start event) -- see _aggregate_anthropic_sse_stream"
-        )
+    if failed:
+        raise ValueError("codextender: upstream error in Codex response stream")
+    if not stopped:
+        raise ValueError("codextender: upstream response stream ended before message_stop")
+    if message is None or message.get("stop_reason") is None:
+        raise ValueError("codextender: upstream response stream has no complete message")
 
     message["content"] = [blocks[i] for i in sorted(blocks)]
     if usage_updates:
