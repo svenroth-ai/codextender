@@ -523,18 +523,37 @@ def _fold_non_user_role_items_into_instructions(kwargs: dict) -> dict:
     if not isinstance(input_items, list):
         return kwargs
 
+    # Only system/developer items before the first conversation turn belong in
+    # `instructions`. Claude Code also inserts `role: system` items mid-conversation
+    # (task notifications, hook context, skill lists), each valid for one turn.
+    # Folding those into `instructions` turns "this event is not user input" into a
+    # standing rule, so the model treats every later user message as automated.
+    # They stay at their position, as user items (the text carries its own
+    # <system-reminder> framing).
     remaining: list = []
     extracted_text: list[str] = []
+    in_preamble = True
+    kept_in_place = 0
     for item in input_items:
-        role = isinstance(item, dict) and item.get("role")
+        role = item.get("role") if isinstance(item, dict) else None
         if role in ("system", "developer"):
-            for part in item.get("content") or []:
-                if isinstance(part, dict) and part.get("type") == "input_text" and part.get("text"):
-                    stripped = _strip_billing_header_line(part["text"])
-                    if stripped:
-                        extracted_text.append(stripped)
+            if in_preamble:
+                for part in item.get("content") or []:
+                    if isinstance(part, dict) and part.get("type") == "input_text" and part.get("text"):
+                        stripped = _strip_billing_header_line(part["text"])
+                        if stripped:
+                            extracted_text.append(stripped)
+                continue
+            remaining.append({**item, "role": "user"})
+            kept_in_place += 1
             continue
+        if role in ("user", "assistant"):
+            in_preamble = False
         remaining.append(item)
+
+    if kept_in_place:
+        logger.info("system_items folded=%d kept_in_place=%d", len(extracted_text), kept_in_place)
+        kwargs["input"] = remaining
 
     if not extracted_text:
         return kwargs
