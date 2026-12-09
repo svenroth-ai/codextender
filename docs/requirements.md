@@ -90,6 +90,9 @@ change any configuration to accommodate this proxy.
   through, so repeated turns present a stable prefix instead of one that
   changes every time and defeats prefix-based prompt caching on Codex's
   backend.
+- A `role: system` item that Claude Code inserts mid-conversation stays at
+  its position (sent as a `user` item) and is not folded into
+  `instructions`, so a one-turn notice cannot turn into a standing rule.
 
 ## FR-05: Serve non-streaming callers
 

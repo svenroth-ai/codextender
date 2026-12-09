@@ -103,6 +103,14 @@ before the text reaches `instructions`. Left in, it would put a different
 prefix in front of Codex on every turn and defeat prefix-based prompt
 caching on the backend. See `_strip_billing_header_line` in `patch.py`.
 
+Only system/developer items before the first conversation turn are folded.
+Claude Code also sends `role: system` items mid-conversation (task
+notifications, hook context, skill lists), each meant for one turn. Folded
+into `instructions`, a notice like "this is not user input" would become a
+standing rule and the model would treat every later user message as
+automated. Those items stay at their position and go to Codex as `user`
+items.
+
 The cache-key patch (FR-13) wraps the same handler as the force-streaming
 patch. It reads `session_id` from `metadata.user_id`, hashes it together
 with the billing-line-free system prompt (a subagent has its own system
