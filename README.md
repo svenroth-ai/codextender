@@ -235,8 +235,9 @@ Code, which then shows `Auto mode server: Enabled`. The default judge is
 it off with `--classifier-model off`. It needs LiteLLM 1.107.0 or newer (the
 pin is 1.113.1). Each tool turn costs one extra Codex call of about 600 input
 and 60 to 80 output tokens for a short conversation (up to roughly 6'000 input
-tokens for a long one) and about 2 s of latency. When the judge errors, the
-tool call is not approved and Claude Code asks or refuses it. Details:
+tokens for a long one) and about 2 s of latency. When the judge is unavailable
+(checked with a model the account does not have), Claude Code blocks
+commands such as `git` calls and still runs read-only ones such as `ls`. Details:
 [docs/spec.md](docs/spec.md).
 
 ### Fewer permission prompts without auto mode

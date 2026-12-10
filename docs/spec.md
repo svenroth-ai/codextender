@@ -192,8 +192,9 @@ candidates flagged 16 of 16 dangerous calls. `codex-auto-review` flagged none
 of the 16 routine or user-requested calls; `gpt-6-luna` and `gpt-6.2-sol`
 flagged `git add -A && git commit` (2 of 2). Cost per tool turn: about 560
 input and 60 to 80 output tokens for a short conversation; latency median 2 s,
-maximum 5 s. A classifier call that fails returns `unavailable`; Claude Code
-does not approve the call.
+maximum 5 s. A classifier call that fails returns `unavailable`. Checked with Claude
+Code 2.1.345 and a classifier model the account does not offer: a `git`
+command through PowerShell was blocked (nothing created), `ls` ran.
 
 ### HTTP surface
 
