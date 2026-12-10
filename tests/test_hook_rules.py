@@ -74,6 +74,15 @@ BASH = [
     ("git -C /proj push --force", "deny"),
     ("rm -rf node_modules", "deny"),
     ("rm --rec build", "deny"),
+    ("git checkout HEAD x", "deny"),
+    ("git checkout feature-x", "allow"),
+    ("git checkout -b feature-y origin/main", "allow"),
+    ("cp settings.json --target-directory=.claude", "deny"),
+    ("cp -t.claude settings.json", "deny"),
+    ("cat {.env,x}", "deny"),
+    ("grep -r TOKEN .", "deny"),
+    ("grep -rn foo src --exclude=.env*", "allow"),
+    ("grep -n foo README.md", "allow"),
     ("rm -{r,f} build", "deny"),
     ("git commit --no-ver -m x", "deny"),
     ("git push origin feat:heads/main", "deny"),
@@ -182,6 +191,12 @@ POWERSHELL = [
     ("git push origin iterate/x:main", "deny"),
     ("Remove-Item -Recurse -Force build", "deny"),
     ("Remove-Item x -Force", "allow"),
+    ("$(cd .claude); 'x' > settings.json", "deny"),
+    ("(cd .claude); 'x' > settings.json", "deny"),
+    ("New-Item -Path .claude -Name settings.json -ItemType File -Value '{}' -Force", "deny"),
+    ("Rename-Item .claude\\settings.bak settings.json", "deny"),
+    ("Rename-Item -Path .claude\\s.bak -NewName settings.local.json", "deny"),
+    ("New-Item -ItemType Directory -Name build", "allow"),
     ("Remove-Item x -ErrorAction SilentlyContinue", "allow"),
     ("rm x -Verbose", "allow"),
     ("\'{}\' > .claude\\settings.json", "deny"),
@@ -305,3 +320,17 @@ def test_bad_policy_is_an_error(tmp_path, body):
     f.write_text(body)
     with pytest.raises(PolicyError):
         load_policy(f, cwd="/proj", env={})
+
+
+def test_exact_worktree_script_needs_no_root():
+    only = Policy(worktree_scripts=["/main/.worktrees/w1/scripts/ok.py"])
+    assert evaluate("uv run scripts/ok.py", "bash", CWD, only).verdict == "allow"
+    assert evaluate("uv run scripts/no.py", "bash", CWD, only).verdict == "unknown"
+
+
+def test_session_root_does_not_follow_the_call_directory():
+    # Claude Code's cwd follows `cd`; the root is the session directory.
+    d = evaluate("echo x > ../notes.txt", "bash", CWD + "/src", POLICY, root=CWD)
+    assert d.verdict == "allow"
+    d = evaluate("echo x > ../../notes.txt", "bash", CWD + "/src", POLICY, root=CWD)
+    assert d.verdict == "unknown"

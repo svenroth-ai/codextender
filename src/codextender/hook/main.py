@@ -71,6 +71,8 @@ def decide_call(payload: dict, policy_arg: str | None) -> tuple[str, str, str, l
     tool = payload.get("tool_name", "")
     tool_input = payload.get("tool_input") or {}
     cwd = payload.get("cwd") or os.getcwd()
+    # Claude Code's `cwd` follows `cd` between calls; the session root does not.
+    root = os.environ.get("CLAUDE_PROJECT_DIR") or cwd
     if tool in _FILE_TOOLS:
         res = _file_tool(tool, tool_input)
         return (res[0], res[1], "deny", [res[2]]) if res else None
@@ -81,10 +83,10 @@ def decide_call(payload: dict, policy_arg: str | None) -> tuple[str, str, str, l
     policy = Policy()
     if policy_arg:
         try:
-            policy = load_policy(Path(cwd) / policy_arg, cwd, os.environ)
+            policy = load_policy(Path(root) / policy_arg, root, os.environ)
         except PolicyError as exc:
             return "deny", f"codextender hook: invalid policy file: {exc}", "deny", [f"invalid policy: {exc}"]
-    result = evaluate(command, shell, cwd, policy)
+    result = evaluate(command, shell, cwd, policy, root=root)
     why = "; ".join(result.reasons)
     if result.verdict == "allow":
         return "allow", "codextender hook: allowed", "allow", []
@@ -165,6 +167,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--command")
     ap.add_argument("--cwd", default=os.getcwd())
     args = ap.parse_args(argv)
+    args.cwd = os.path.abspath(args.cwd)
 
     if args.summary:
         print(summary(args.days))

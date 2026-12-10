@@ -8,6 +8,7 @@ unknown > allow. A command is allowed only if every sub-command is.
 
 from __future__ import annotations
 
+import posixpath
 import re
 
 from . import gitrules
@@ -162,10 +163,11 @@ def _script(w: Word, ctx: Ctx) -> Decision:
     elif ctx.lost and not _abs(text):
         return unknown("relative script path after an untracked cd")
     path = norm(text, ctx.base)
+    if path in {norm(s, ctx.root) for s in ctx.policy.worktree_scripts}:
+        return allow()
     if not any(under(path, r) for r in ctx.policy.script_roots):
         return unknown("script outside the trusted roots")
-    exact = {norm(s, ctx.root) for s in ctx.policy.worktree_scripts}
-    if under(path, ctx.root) and path not in exact:
+    if under(path, ctx.root):
         return unknown("script inside the worktree")
     return allow()
 
@@ -268,6 +270,12 @@ def _find(args: list[Word]) -> Decision:
 
 
 def _reader_flags(name: str, args: list[Word]) -> Decision:
+    if name in ("grep", "egrep", "fgrep"):
+        texts = [w.text for w in args]
+        recursive = any(t in ("-R", "--recursive", "--dereference-recursive") or
+                        (re.fullmatch(r"-[a-zA-Z]+", t) and ("r" in t[1:] or "R" in t[1:])) for t in texts)
+        if recursive and not any(t.startswith("--exclude=.env") for t in texts):
+            return unknown("grep -r reads .env files; use rg or add --exclude=.env*")
     if name in ("rg", "grep", "egrep", "fgrep"):
         for w in args:
             if re.match(r"^--(pre|hostname-bin|pre-glob)\b", w.text):
@@ -275,11 +283,42 @@ def _reader_flags(name: str, args: list[Word]) -> Decision:
     return allow()
 
 
+def _composed_targets(name: str, args: list[Word]) -> list[str]:
+    """Targets built from two arguments: New-Item -Path d -Name f, Rename-Item p -NewName n."""
+    if name not in ("new-item", "rename-item"):
+        return []
+    params: dict[str, str] = {}
+    pos: list[str] = []
+    i = 0
+    while i < len(args):
+        t = args[i].text
+        if t.startswith("-") and i + 1 < len(args) and t.lower() in ("-path", "-literalpath", "-name", "-newname"):
+            params[t.lower()] = args[i + 1].text
+            i += 2
+        elif _is_flag(t):
+            i += 1
+        else:
+            pos.append(t)
+            i += 1
+    path = params.get("-path") or params.get("-literalpath") or (pos[0] if pos else "")
+    if name == "new-item":
+        child = params.get("-name") or (pos[1] if len(pos) > 1 else "")
+        return [path.rstrip("/\\") + "/" + child] if path and child else []
+    new = params.get("-newname") or (pos[1] if len(pos) > 1 else "")
+    return [posixpath.dirname(path.replace("\\", "/")) + "/" + new] if path and new else []
+
+
 def _writer(name: str, args: list[Word], ctx: Ctx) -> Decision:
     texts = [w.text for w in args]
     if name in _RM and any(_recursive_flag(t) for t in texts):
         return deny("recursive delete")
     out = allow()
+    if name in _COPIERS and any(t.startswith("--target-directory") or
+                                (t.startswith("-t") and not t.startswith("--")) for t in texts):
+        return unknown(f"{name} with a target-directory option")
+    for target in _composed_targets(name, args):
+        if is_control_file(target) or is_claude_dir(norm(target, ctx.base)):
+            return deny("write to a policy or settings file")
     for w in args:
         t = w.text
         if _is_flag(t) or (name in _RM and re.fullmatch(r"/[a-zA-Z]", t)):
@@ -313,6 +352,8 @@ def _word(w: Word, ctx: Ctx) -> Decision:
         out.merge(deny(f"secret path {w.text}"))
     for group in w.subs:
         out.merge(decide(group, ctx))
+        if any(u.argv and _name(u.argv[0]) in _CD for u in group):
+            ctx.lost = True  # in PowerShell a cd in $( ) or ( ) stays in effect
     return out
 
 
@@ -376,7 +417,7 @@ def _command(u: Unit, ctx: Ctx) -> Decision:
     if name in ("get-childitem", "get-item", "get-content", "ls", "get-itemproperty") and any(
             re.match(r"^env:", t, re.IGNORECASE) for t in texts):
         return deny("reads the environment drive")
-    if name not in _READERS and any(w.dynamic and "{" in w.text and "$" not in w.text for w in args):
+    if any(w.dynamic and "{" in w.text and "$" not in w.text for w in args):
         return unknown("brace expansion in an argument")
 
     control = any(is_control_file(t) for t in texts)

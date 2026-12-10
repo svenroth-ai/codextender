@@ -37,8 +37,10 @@ denied forms grouped the same way, and the last five entries.
 
 ## Project policy (optional)
 
-A JSON file, `.codextender/policy.json`, relative to the session directory
-(hook input field `cwd`). The path is the `--policy` argument of the hook
+A JSON file, `.codextender/policy.json`, relative to the **session directory**:
+the environment variable `CLAUDE_PROJECT_DIR` Claude Code sets for hooks (it
+does not move with `cd`; the hook input field `cwd` does and is only the
+starting point for relative paths). The path is the `--policy` argument of the hook
 command in the shipped settings. A missing file means the default policy. A
 file that does not parse, has an unknown key or a wrong type is an error: the
 hook denies every command and says why.
@@ -57,7 +59,7 @@ hook denies every command and says why.
 | Key | Meaning |
 |---|---|
 | `script_roots` | Trusted directories **outside the worktree** (installed plugin cache, main checkout). `uv run <script>`, `python <script>` and `bash <script>` may run a script below one. Prefix match on path segments, `..` resolved first, no wildcards. A root inside the session directory is an error. A script inside the session directory (the worktree) is never allowed through a root, even if the root contains it. Default: none. |
-| `worktree_scripts` | Exact files that may run although they lie inside the session directory (for example F0). No wildcards. |
+| `worktree_scripts` | Exact files that may run although they lie inside the session directory (for example F0). An entry is enough on its own, it needs no root. No wildcards. |
 | `root_variables` | Names of **environment** variables allowed as the first part of a script path (`"${NAME}/x.py"`, `"$env:NAME\x.py"`). The value is read from the hook's environment and must lie below a root. A local variable is never trusted as a path prefix: write literal paths. |
 | `assignments` | Local variable names a command may assign, to a constant only. |
 | `env_names` | Exact environment variable names a command may set (`$env:NAME = 'const'`, `NAME=const cmd`), constant values only. No wildcards. |
@@ -94,7 +96,8 @@ worktree add, pushes to other branches, `gh pr` view/checks/list/create/edit,
 GET `gh api`, `uv run pytest` and similar tools, `uvx ruff`, `npm run
 test|build|lint`, `npx vitest|tsc|playwright`, file commands inside the
 session directory, `find` with a short list of predicates, `curl` to
-localhost. Not allowed by default (unknown): `sed`, `sort`, `awk`, `xargs`,
+localhost. Not allowed by default (unknown): `sed`, `sort`, `awk`, `xargs`, `grep -r`
+(it reads `.env`; use `rg`, or add `--exclude=.env*`), `cp -t`,
 inline interpreters (`python -c`, `bash -c`), `npm install <pkg>`, `uv run
 --with`, `make -f`, scripts outside a trusted root.
 

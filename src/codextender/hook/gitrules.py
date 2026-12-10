@@ -99,7 +99,8 @@ def decide(args: list[Word], ctx: Ctx) -> tuple[Decision, str]:
     if sub in ("checkout", "switch"):
         if has("--force", "--discard-changes", "--force-create") or set(short) & set("fBC"):
             return deny(f"git {sub} with force"), sub
-        if "--" in texts or "." in pos or len(pos) > 2 or not set(short) <= set("bcqd") or any(
+        creates = bool(set(short) & set("bc")) or "--create" in flags
+        if "--" in texts or "." in pos or len(pos) > (2 if creates else 1) or not set(short) <= set("bcqd") or any(
                 t not in ("--quiet", "--create", "--detach", "--track", "--no-track") for t in flags
                 if t.startswith("--")):
             return unknown(f"git {sub} form not in the allow list"), sub

@@ -135,3 +135,18 @@ def test_check_file(capsys, tmp_path):
     f.write_text(json.dumps([{"shell": "bash", "command": "git status", "expect": "deny"}]), encoding="utf-8")
     assert main(["--check-file", str(f)]) == 1
     assert "MISMATCH" in capsys.readouterr().out
+
+
+def test_policy_and_root_come_from_the_project_dir_not_the_moved_cwd(capsys, tmp_path, monkeypatch):
+    work = tmp_path / "main" / "w1"
+    (work / "src").mkdir(parents=True)
+    (work / ".codextender").mkdir()
+    (work / ".codextender" / "policy.json").write_text(
+        json.dumps({"version": 1, "script_roots": [str(tmp_path / "plugins")]}), encoding="utf-8")
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(work))
+    cmd = bash(f"uv run {(tmp_path / 'plugins' / 'x.py').as_posix()}", cwd=str(work / "src"))
+    assert call(capsys, cmd, ".codextender/policy.json")[1]["permissionDecision"] == "allow"
+
+
+def test_check_resolves_a_relative_cwd(capsys):
+    assert main(["--check", "--cwd", ".", "--command", "echo x > out.txt"]) == 0
