@@ -1,4 +1,4 @@
-"""Fix four Codex-dialect gaps in LiteLLM's Anthropic<->Responses translation.
+"""Fix five Codex-dialect gaps in LiteLLM's Anthropic<->Responses translation.
 
 All verified live against the real chatgpt.com/backend-api/codex endpoint
 (gpt-6-sol, 2026-09-22 for the first two, 2026-09-26 for the third):
@@ -51,6 +51,11 @@ All verified live against the real chatgpt.com/backend-api/codex endpoint
    Code session UUID) but no header. We derive one opaque, hashed key per
    conversation and send it as both.
 
+5. Classifier requests (see _patch_chat_bridge_system_role): LiteLLM's
+   server-side auto mode classifier is one chat completion routed to the
+   Responses API; its system prompt hits the same "System messages are not
+   allowed" 400 as gap 2, on the chat bridge instead of the Anthropic adapter.
+
 None of the first three is a LiteLLM bug -- all are correct per the documented
 Responses API contract that non-Codex providers actually implement. They're
 Codex-specific gaps in its own dialect.
@@ -84,7 +89,12 @@ def apply() -> bool:
     a hard 400 on every request against Codex, or every auto-mode classifier
     request silently failing.
     """
-    return _patch_stop_reason() and _patch_system_role_items() and _patch_force_streaming()
+    return (
+        _patch_stop_reason()
+        and _patch_system_role_items()
+        and _patch_force_streaming()
+        and _patch_chat_bridge_system_role()
+    )
 
 
 _TIER_ENV_VARS = (
@@ -165,7 +175,7 @@ def _patch_stop_reason() -> bool:
     except ImportError:
         logger.error(
             "codextender: could not import LiteLLM's AnthropicResponsesStreamWrapper "
-            "module. Is litellm==1.106.6 installed? (pip show litellm)"
+            "module. Is litellm==1.113.1 installed? (pip show litellm)"
         )
         return False
 
@@ -220,7 +230,7 @@ def _patch_system_role_items() -> bool:
     except ImportError:
         logger.error(
             "codextender: could not import LiteLLM's Anthropic->Responses "
-            "transformation module. Is litellm==1.106.6 installed?"
+            "transformation module. Is litellm==1.113.1 installed?"
         )
         return False
 
@@ -240,9 +250,12 @@ def _patch_system_role_items() -> bool:
     original_translate_request = cls.translate_request
 
     @functools.wraps(original_translate_request)
-    def patched_translate_request(self, anthropic_request, include_encrypted_reasoning=True):
-        kwargs = original_translate_request(self, anthropic_request, include_encrypted_reasoning)
-        return _fold_non_user_role_items_into_instructions(kwargs)
+    def patched_translate_request(self, *args, **kwargs):
+        # Forward every argument untouched: newer LiteLLM releases add
+        # parameters (auto_summary_level, drop_params, ...) that a fixed
+        # signature here would reject.
+        translated = original_translate_request(self, *args, **kwargs)
+        return _fold_non_user_role_items_into_instructions(translated)
 
     cls.translate_request = patched_translate_request
     setattr(cls, patched_attr, True)
@@ -250,6 +263,67 @@ def _patch_system_role_items() -> bool:
         "codextender: applied system/developer-role patch to "
         "LiteLLMAnthropicToResponsesAPIAdapter"
     )
+    return True
+
+
+def _patch_chat_bridge_system_role() -> bool:
+    """Monkeypatch LiteLLM's chat-completions -> Responses bridge.
+
+    LiteLLM's server-side auto mode classifier (general_settings
+    `safeguards_classifier_model`) issues one chat completion. The classifier
+    deployment uses `openai/responses/<slug>`, so LiteLLM converts that chat
+    call into a Responses API request. For the `openai` provider it keeps the
+    system prompt as a `role: system` item in `input`, which Codex's dialect
+    rejects ("System messages are not allowed"), the same gap as in
+    _patch_system_role_items, on a different code path.
+
+    Same bridge, second gap: the Codex endpoint requires `stream: true` on the
+    wire, but the classifier call needs one finished response.
+
+    Patch strategy: call transform_request() unmodified, then fold system and
+    developer items of the returned request into `instructions` and force
+    `stream: true` on the outgoing request.
+    """
+    try:
+        from litellm.completion_extras.litellm_responses_transformation import (
+            transformation as mod,
+        )
+    except ImportError:
+        logger.error(
+            "codextender: could not import LiteLLM's chat->Responses bridge. "
+            "Is litellm>=1.107.0 installed?"
+        )
+        return False
+
+    cls = getattr(mod, "LiteLLMResponsesTransformationHandler", None)
+    if cls is None:
+        logger.error(
+            "codextender: LiteLLM no longer exposes "
+            "LiteLLMResponsesTransformationHandler in the expected module. "
+            "This patch needs updating for your installed litellm version."
+        )
+        return False
+
+    patched_attr = _PATCHED_ATTR + "_chat_bridge"
+    if getattr(cls, patched_attr, False):
+        return True
+
+    original_transform_request = cls.transform_request
+
+    @functools.wraps(original_transform_request)
+    def patched_transform_request(self, *args, **kwargs):
+        request = original_transform_request(self, *args, **kwargs)
+        # Codex rejects anything but stream:true on the wire. LiteLLM's own
+        # flag for "does the caller want a stream" stays False for the
+        # classifier call, so the bridge collects the stream into one
+        # response (config.py therefore leaves `stream` out of extra_body for
+        # that deployment).
+        request["stream"] = True
+        return _fold_non_user_role_items_into_instructions(request)
+
+    cls.transform_request = patched_transform_request
+    setattr(cls, patched_attr, True)
+    logger.info("codextender: applied system-role and stream patch to LiteLLMResponsesTransformationHandler")
     return True
 
 
@@ -287,7 +361,7 @@ def _patch_force_streaming() -> bool:
     except ImportError:
         logger.error(
             "codextender: could not import LiteLLM's Anthropic->Responses "
-            "handler module. Is litellm==1.106.6 installed?"
+            "handler module. Is litellm==1.113.1 installed?"
         )
         return False
 

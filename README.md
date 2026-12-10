@@ -197,9 +197,8 @@ models first: `.\scripts\install-windows-autostart.ps1 -ModelArgs
 
 Two more vars are recommended: `CLAUDE_CODE_MAX_CONTEXT_TOKENS` (the window
 the proxy reports via `GET /v1/models`, so Claude Code doesn't compact
-early) and `CLAUDE_CODE_AUTO_MODE_SERVER=0` (hides a cosmetic notice that
-otherwise appears on every classifier-gated action for a gateway-routed
-session; billing is unaffected).
+early). Leave `CLAUDE_CODE_AUTO_MODE_SERVER` unset: with the proxy's own
+auto mode classifier (below) Claude Code gets its verdicts from the proxy.
 
 The last two vars (`CODEXTENDER_ACTIVE`/`CODEXTENDER_MODEL`) aren't read by
 codextender itself; they're a marker for anything downstream that needs to
@@ -225,6 +224,21 @@ list what models it's currently serving, without invoking `codex` itself:
   "the proxy is broken" if you forget the header. With the header, returns
   the standard OpenAI list shape, `id` being the alias:
   `{"data":[{"id":"sol","object":"model",...}],"object":"list"}`.
+
+### Auto mode with the proxy's classifier
+
+Claude Code's own auto mode classifier is not available behind the proxy.
+Codextender replaces it with LiteLLM's server-side classifier: the proxy
+asks a Codex model to judge every tool call and returns the verdict to Claude
+Code, which then shows `Auto mode server: Enabled`. The default judge is
+`codex-auto-review`; change it with `--classifier-model <codex slug>` or turn
+it off with `--classifier-model off`. It needs LiteLLM 1.107.0 or newer (the
+pin is 1.113.1). Each tool turn costs one extra Codex call of about 600 input
+and 60 to 80 output tokens for a short conversation (up to roughly 6'000 input
+tokens for a long one) and about 2 s of latency. When the judge is unavailable
+(checked with a model the account does not have), Claude Code blocks
+commands such as `git` calls and still runs read-only ones such as `ls`. Details:
+[docs/spec.md](docs/spec.md).
 
 ### Fewer permission prompts without auto mode
 

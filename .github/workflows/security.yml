@@ -36,8 +36,17 @@ jobs:
         # The advisories below are only fixed in filelock 4.x, so they cannot
         # be resolved while litellm is pinned. Remove this list once a litellm
         # release lifts the cap and the pin is bumped.
+        #
+        # orjson 3.13.0 is the newest release and is listed as affected by
+        # PYSEC-2026-4403 to 4406 (advisory ranges widened on 2026-12-10, no
+        # fixed version exists). Remove the four entries once orjson
+        # publishes a fix.
         run: |
           pip-audit --skip-editable \
+            --ignore-vuln PYSEC-2026-4403 \
+            --ignore-vuln PYSEC-2026-4404 \
+            --ignore-vuln PYSEC-2026-4405 \
+            --ignore-vuln PYSEC-2026-4406 \
             --ignore-vuln GHSA-v4x8-3wr5-3wq8 \
             --ignore-vuln GHSA-9vhv-jxww-xfm5 \
             --ignore-vuln GHSA-567q-5qvw-pf92 \

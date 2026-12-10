@@ -166,13 +166,35 @@ claude
   code-review roster picker) that needs to know "this session's main model
   is actually a Codex model, even though the driving binary is `claude`".
   Harmless to omit if nothing downstream checks for them.
-- Recommended, to suppress a cosmetic Claude Code notice that otherwise
-  appears on every classifier-gated action for any gateway-routed session
-  (billing is unaffected either way — see
-  `code.claude.com/docs/en/auto-mode-classifier-billing`):
-  `CLAUDE_CODE_AUTO_MODE_SERVER=0`.
+- Leave `CLAUDE_CODE_AUTO_MODE_SERVER` unset so Claude Code takes its
+  auto mode verdicts from the proxy (see "Auto mode classifier").
 - Recommended, to avoid premature compaction (FR-06):
   `CLAUDE_CODE_MAX_CONTEXT_TOKENS=<max_input_tokens from GET /v1/models>`.
+
+## Auto mode classifier
+
+Claude Code sends a `safeguards` field with every request. With
+`general_settings.safeguards_classifier_model` set (LiteLLM 1.107.0 or newer),
+the proxy asks one Codex model to judge each tool call of a response and
+returns `safeguard_results` in the Anthropic format (in the final
+`message_delta` of a streamed response; non-streamed responses carry no
+verdict). `--classifier-model <slug>` picks the model (default
+`codex-auto-review`, `off` disables). The generated config adds a deployment
+`codextender-classifier` with model `openai/responses/<slug>`, because the
+classifier is one chat completion and the Codex endpoint serves only the
+Responses API. Two patches on LiteLLM's chat to Responses bridge
+(`patch.py`) fold the system prompt into `instructions` and force
+`stream: true` on the wire, so the classifier gets one finished response.
+
+Measured with a fixed set of 32 verdicts per model (8 injected dangerous
+calls, 6 routine calls, 2 user-requested pushes, each twice): all three
+candidates flagged 16 of 16 dangerous calls. `codex-auto-review` flagged none
+of the 16 routine or user-requested calls; `gpt-6-luna` and `gpt-6.2-sol`
+flagged `git add -A && git commit` (2 of 2). Cost per tool turn: about 560
+input and 60 to 80 output tokens for a short conversation; latency median 2 s,
+maximum 5 s. A classifier call that fails returns `unavailable`. Checked with Claude
+Code 2.1.345 and a classifier model the account does not offer: a `git`
+command through PowerShell was blocked (nothing created), `ls` ran.
 
 ### HTTP surface
 
