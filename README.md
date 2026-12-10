@@ -183,6 +183,23 @@ them after upgrading, otherwise `opus`/`sonnet`/`haiku` requests fail. The
 400 says which var to set and lists the aliases the proxy serves, so you (or
 Claude Code itself) can fix the launch from the error text alone.
 
+### Fewer permission prompts without auto mode
+
+Auto mode needs Claude Code's own classifier, and behind a gateway that
+classifier falls back to your Codex model. To not depend on it, launch with
+the bundled settings file:
+
+```bash
+claude --settings "$(codextender --print-settings-path)"
+```
+
+It sets `defaultMode: acceptEdits` and a narrow allow list (git status, diff,
+log, add, commit, pushes to `iterate/*`, `gh pr` commands, tests and builds).
+Force-pushes, pushes to `main`/`master`, `gh pr merge --admin`, hard resets,
+recursive deletes and `wsl --shutdown` ask, and so does everything not
+listed. For unattended runs add `--permission-mode dontAsk`: the same rules
+apply, but what would ask is denied instead. See [docs/spec.md](docs/spec.md#claude-code-settings-file).
+
 With two models running you can split them, for example
 `ANTHROPIC_DEFAULT_OPUS_MODEL=astra` and the other two on `sol`:
 
