@@ -230,29 +230,25 @@ list what models it's currently serving, without invoking `codex` itself:
 
 Auto mode needs Claude Code's own classifier, and behind a gateway that
 classifier falls back to your Codex model. To not depend on it, launch with
-the bundled settings file:
+the bundled settings file and `dontAsk`:
 
 ```bash
-claude --settings "$(codextender --print-settings-path)"
+claude --settings "$(codextender --print-settings-path)" --permission-mode dontAsk
 # installed through npx:
-claude --settings "$(npx @svenroth-ai/codextender@latest --no-upgrade --print-settings-path)"
+claude --settings "$(npx @svenroth-ai/codextender@latest --no-upgrade --print-settings-path)" --permission-mode dontAsk
 ```
 
-It sets `defaultMode: acceptEdits` and an allow list: read-only git, `git add`
-and `commit`, pushes to `iterate/*`, `gh pr` commands, tests and builds, and
-edits inside the working directory. These ask: force-pushes, pushes to
-`main`/`master` (including `iterate/x:main`, `+main`, `--tags`), `gh pr merge
---admin`, hard resets, recursive deletes, `git -c` (Bash) and `wsl --shutdown`. In PowerShell, `git -C`, `git switch`
-and `git checkout -b` are not allowed (case-insensitive matching); use Bash
-for them. Most
-other commands not on the list ask too; under `acceptEdits`, file commands
-such as `rm`, `mv`, `cp` and `mkdir` inside the working directory run without
-asking. `gh pr merge` is allowed only with `--auto` or
-`--match-head-commit`.
-
-For unattended runs add `--permission-mode dontAsk`: the same rules apply, but
-what would ask is denied instead. Rules guard against agent mistakes, they
-are not a security boundary. Details and limits:
+The file registers a permission hook (`python -m codextender.hook`) that
+parses every Bash and PowerShell command and decides each part: allow, deny
+with a reason, or unknown. Unknown is denied and written to
+`~/.codextender/hook-unknown.log` for review, so nothing waits for a prompt.
+Always denied: `gh pr merge`, force and `+` pushes, pushes to
+`main`/`master`/`refs/*`, recursive deletes, `gh repo delete`, publish
+commands, secret files (`.env`, keys, `~/.ssh`) and writes to the policy and
+settings files. Allowed: read-only git, add/commit, pushes to other branches,
+`gh pr` view/create/edit, tests and builds, and your own scripts once a project
+policy lists their directory. The hook is a guard against agent mistakes, not
+a security boundary. Format, limits and the log: [docs/hook-policy.md](docs/hook-policy.md) and
 [docs/spec.md](docs/spec.md#claude-code-settings-file).
 
 ## Autostart (Windows)
