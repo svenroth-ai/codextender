@@ -35,7 +35,7 @@ def under(path: str, root: str) -> bool:
 
 
 _SECRET_BASENAME = re.compile(
-    r"^(\.env|\.env\.(?!example$|sample$|template$|dist$).+|.+\.(pem|key|p12|pfx|jks|keystore|ppk)"
+    r"^(\.env|\.env\.(?!(?:example|sample|template|dist)\Z).+|.+\.(pem|key|p12|pfx|jks|keystore|ppk)"
     r"|id_(rsa|dsa|ecdsa|ed25519)|\.(npmrc|pypirc|netrc|git-credentials|pgpass)"
     r"|credentials(\.json)?|\.credentials\.json|secrets?(\.(json|ya?ml|env|txt|toml))?"
     r"|service-account.*\.json|auth\.json|hosts\.yml|environ)$",
