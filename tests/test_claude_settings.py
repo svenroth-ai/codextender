@@ -50,7 +50,7 @@ def test_render_fills_in_the_interpreter(tmp_path, monkeypatch):
     out = render(python="C:\\Py thon\\python.exe")
     data = json.loads(out.read_text(encoding="utf-8"))
     cmd = data["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
-    assert cmd == '"C:/Py thon/python.exe" -m codextender.hook'
+    assert cmd == '"C:/Py thon/python.exe" -m codextender.hook --policy .codextender/policy.json'
     assert "{{" not in out.read_text(encoding="utf-8")
 
 

@@ -9,7 +9,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-KEYS = {"version", "script_roots", "root_variables", "assignments", "env_names"}
+from .paths import norm, under
+
+KEYS = {"version", "script_roots", "worktree_scripts", "root_variables", "assignments", "env_names"}
 _NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
@@ -20,6 +22,7 @@ class PolicyError(ValueError):
 @dataclass
 class Policy:
     script_roots: list[str] = field(default_factory=list)  # already expanded
+    worktree_scripts: list[str] = field(default_factory=list)  # exact files, already expanded
     root_variables: list[str] = field(default_factory=list)
     assignments: list[str] = field(default_factory=list)
     env_names: list[str] = field(default_factory=list)
@@ -69,8 +72,15 @@ def load_policy(path: str | os.PathLike, cwd: str, env: Mapping[str, str]) -> Po
     if unknown:
         raise PolicyError(f"unknown keys: {sorted(unknown)}")
     roots = [r for r in (_expand(x, cwd, env) for x in _strings(data, "script_roots")) if r]
+    for root in roots:
+        if under(norm(root, cwd), norm(cwd, cwd)):
+            raise PolicyError(f"script root {root} is inside the worktree; roots must lie outside it")
+    exact = [r for r in (_expand(x, cwd, env) for x in _strings(data, "worktree_scripts")) if r]
+    if any(re.search(r"[*?\[]", e) for e in exact):
+        raise PolicyError("worktree_scripts takes exact file paths, no wildcards")
     out = Policy(
         script_roots=roots,
+        worktree_scripts=exact,
         root_variables=_strings(data, "root_variables"),
         assignments=_strings(data, "assignments"),
         env_names=_strings(data, "env_names"),

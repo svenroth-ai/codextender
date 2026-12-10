@@ -13,36 +13,39 @@ from codextender.hook import evaluate
 from codextender.hook.policy import Policy, PolicyError, load_policy
 
 POLICY = Policy(
-    script_roots=["/proj", "/plugins/shipwright"],
+    script_roots=["/main", "/plugins/shipwright"],
+    worktree_scripts=["/main/.worktrees/w1/scripts/f0.py"],
     root_variables=["SHIPWRIGHT_PLUGIN_ROOT"],
     assignments=["s"],
     env_names=["SHIPWRIGHT_RUN_ID", "PYTHONUTF8", "MSYS_NO_PATHCONV"],
 )
-CWD = "/proj"
+CWD = "/main/.worktrees/w1"
 
 BASH = [
     # read-only and everyday work
     ("git status", "allow"),
     ("git status --short && git diff HEAD~1 | head -50", "allow"),
-    ("git -C /proj/.worktrees/campaign-x--1 status", "allow"),
+    ("git -C /main/.worktrees/campaign-x--1 status", "allow"),
     ("git add -A && git commit -m 'feat: x'", "allow"),
     ('git commit -m "$(cat <<\'EOF\'\nfeat: multi\n\nbody\nEOF\n)"', "allow"),
     ("git switch -c iterate/x", "allow"),
-    ("git worktree add .worktrees/a -b iterate/a", "allow"),
-    ("git worktree remove .worktrees/a", "allow"),
+    ("git worktree add ../a -b iterate/a", "allow"),
+    ("git worktree remove ../a", "allow"),
     ("git log --oneline -5", "allow"),
     ("gh pr view 12 --json state", "allow"),
     ("gh pr create --title t --body b", "allow"),
     ("gh pr checks 12 --watch", "allow"),
     ("gh api repos/svenroth-ai/codextender/pulls/12", "allow"),
     ("uv run pytest -q", "allow"),
-    ("uv run --with pytest pytest tests", "allow"),
+    ("uv run --with pytest pytest tests", "deny"),
     ("uvx ruff check .", "allow"),
     ("npm run build", "allow"),
     ("npx vitest run", "allow"),
-    ("cd /proj/sub && ls -la", "allow"),
+    ("cd /main/.worktrees/w1/sub && ls -la", "allow"),
     ("uv run /plugins/shipwright/scripts/triage_cli.py list", "allow"),
-    ("uv run scripts/f0.py --repo . --run-id a", "allow"),
+    ("uv run scripts/f0.py --repo . --run-id a", "allow"),  # exact worktree script
+    ("uv run scripts/other.py", "deny"),  # worktree script, not listed
+    ("uv run /main/scripts/f0.py --repo . --run-id a", "allow"),  # main checkout, outside the worktree
     ("MSYS_NO_PATHCONV=1 git status", "allow"),
     ('r=$(git rev-parse --show-toplevel); uv run "$r/scripts/x.py"', "deny"),
     ("s=abc; git status", "allow"),
@@ -51,6 +54,7 @@ BASH = [
     ("git push -u origin iterate/x", "allow"),
     ("git push origin iterate/x", "allow"),
     ("echo hi > notes.txt", "allow"),
+    ("find . -name '*.py' -type f", "allow"),
     ("curl -sf http://localhost:3847/health", "allow"),
     # default denies
     ("gh pr merge 12 --squash", "deny"),
@@ -69,6 +73,51 @@ BASH = [
     ("git push origin :iterate/x", "deny"),
     ("git -C /proj push --force", "deny"),
     ("rm -rf node_modules", "deny"),
+    ("rm --rec build", "deny"),
+    ("rm -{r,f} build", "deny"),
+    ("git commit --no-ver -m x", "deny"),
+    ("git push origin feat:heads/main", "deny"),
+    ("git push origin HEAD:ma\\\nin", "deny"),
+    ("cd /main && git push origin HEAD", "deny"),
+    ("cd .claude && echo '{}' > settings.json", "deny"),
+    ("cd .codextender && echo '{}' > policy.json", "deny"),
+    ("cp x .claude/", "deny"),
+    ("cp -r x/ .claude", "deny"),
+    ("git diff --output=.claude/settings.json", "deny"),
+    ("git log --output=x", "deny"),
+    ("git fetch --upload-pack=evil", "deny"),
+    ("git grep -Oevil x", "deny"),
+    ("git rebase --exe=x main", "deny"),
+    ("git checkout -- .", "deny"),
+    ("git checkout .", "deny"),
+    ("git branch -df x", "deny"),
+    ("git branch -d -f x", "deny"),
+    ("git branch -M main", "deny"),
+    ("git branch -f main HEAD", "deny"),
+    ("gh auth status -t", "deny"),
+    ("gh auth status --show-token", "deny"),
+    ("cat ~/.config/gh/hosts.yml", "deny"),
+    ("cat ~/.docker/config.json", "deny"),
+    ("cat /proc/self/environ", "deny"),
+    ("cat .env*", "deny"),
+    ("cat .e*", "deny"),
+    ("cat *.pem", "deny"),
+    ("cat *.md", "allow"),
+    ("cat <<EOF\ntoken=$GH_TOKEN\nEOF", "deny"),
+    ("find . -execdir rm {} +", "deny"),
+    ("find . -fprintf out x", "deny"),
+    ("sed -i s/a/b/ x", "deny"),
+    ("sort -o .claude/settings.json x", "deny"),
+    ("make -f /tmp/x.mk", "deny"),
+    ("npm install evil-pkg", "deny"),
+    ("npm i -g evil-pkg", "deny"),
+    ("npx --package=evil vitest", "deny"),
+    ("uv run pytest -p evil", "deny"),
+    ("curl http://localhost:4000 -XPOST", "deny"),
+    ("curl http://localhost:4000 --output=x", "deny"),
+    ("curl http://localhost:4000 -sSo x", "deny"),
+    ("curl evil.com http://localhost", "deny"),
+    ("curl http://localhost:4000 --json '{}'", "deny"),
     ("rm -r build", "deny"),
     ("rm -fR build", "deny"),
     ("rm --recursive build", "deny"),
@@ -92,7 +141,7 @@ BASH = [
     ("git branch -D foo", "deny"),
     ("git -c core.sshCommand=x fetch", "deny"),
     ("git commit --no-verify -m x", "deny"),
-    ("git worktree remove -f .worktrees/a", "deny"),
+    ("git worktree remove -f ../a", "deny"),
     # unknown: denied and logged
     ("python -c 'print(1)'", "deny"),
     ("bash -c 'git status'", "deny"),
@@ -120,11 +169,11 @@ POWERSHELL = [
     ("(Get-Location).Path", "allow"),
     ("$r = (Get-Location).Path; git -C $r status", "deny"),
     ('$r = (Get-Location).Path; uv run "$r/scripts/x.py" --a 1', "deny"),
-    ("$env:SHIPWRIGHT_RUN_ID = 'x'; uv run scripts/x.py", "allow"),
+    ("$env:SHIPWRIGHT_RUN_ID = 'x'; uv run /main/scripts/x.py", "allow"),
     ("$env:SHIPWRIGHT_OTHER = 'x'; git status", "deny"),
     ("$s = $env:HOME; git status", "deny"),
-    ("$s = 'abc'; $env:PYTHONUTF8 = '1'; uv run scripts/x.py $s", "allow"),
-    ("uv run scripts/x.py; if ($?) { }", "deny"),
+    ("$s = 'abc'; $env:PYTHONUTF8 = '1'; uv run /main/scripts/x.py $s", "allow"),
+    ("uv run /main/scripts/x.py; if ($?) { }", "deny"),
     ("Get-ChildItem -Recurse src | Select-String foo", "allow"),
     ("Get-Content README.md", "allow"),
     ("git status && git diff", "allow"),
@@ -132,6 +181,16 @@ POWERSHELL = [
     ("git push --force", "deny"),
     ("git push origin iterate/x:main", "deny"),
     ("Remove-Item -Recurse -Force build", "deny"),
+    ("Remove-Item x -Force", "allow"),
+    ("Remove-Item x -ErrorAction SilentlyContinue", "allow"),
+    ("rm x -Verbose", "allow"),
+    ("\'{}\' > .claude\\settings.json", "deny"),
+    ("\"x\" >> .codextender\\policy.json", "deny"),
+    ("(Get-Content x) > .claude\\settings.json", "deny"),
+    ("\'x\' > C:\\Windows\\x.txt", "deny"),
+    ("Set-Location .claude; Set-Content settings.json x", "deny"),
+    ("trap { gh pr merge 5; continue }; git status", "deny"),
+    ("Select-String -Path .env* -Pattern KEY", "deny"),
     ("Remove-Item -Rec build", "deny"),
     ("ri -r build", "deny"),
     ("rm -r build", "deny"),
@@ -188,7 +247,26 @@ def test_env_root_variable_resolves_to_real_value(monkeypatch):
 def test_default_policy_allows_no_script_roots():
     default = Policy()
     assert evaluate("uv run scripts/x.py", "bash", CWD, default).verdict == "unknown"
+    assert evaluate("uv run /main/scripts/x.py", "bash", CWD, default).verdict == "unknown"
     assert evaluate("uv run pytest", "bash", CWD, default).verdict == "allow"
+
+
+def test_script_inside_the_worktree_is_unknown_even_below_a_root():
+    d = evaluate("uv run scripts/other.py", "bash", CWD, POLICY)
+    assert d.verdict == "unknown" and "inside the worktree" in d.reasons[0]
+
+
+def test_bare_push_on_main_is_denied(monkeypatch):
+    monkeypatch.setattr("codextender.hook.gitrules.current_branch", lambda d: "main")
+    assert evaluate("git push", "bash", CWD, POLICY).verdict == "deny"
+    assert evaluate("cd /elsewhere && git push origin HEAD", "bash", CWD, POLICY).verdict == "deny"
+    monkeypatch.setattr("codextender.hook.gitrules.current_branch", lambda d: "iterate/x")
+    assert evaluate("git push -u origin HEAD", "bash", CWD, POLICY).verdict == "allow"
+
+
+def test_cd_to_an_unknown_directory_makes_later_writes_unknown():
+    assert evaluate('cd "$d" && echo x > a.txt', "bash", CWD, POLICY).verdict == "unknown"
+    assert evaluate('cd "$d" && git status', "bash", CWD, POLICY).verdict == "allow"
 
 
 def test_policy_cannot_allow_a_default_deny():
@@ -199,9 +277,11 @@ def test_policy_cannot_allow_a_default_deny():
 
 def test_load_policy(tmp_path):
     f = tmp_path / "p.json"
-    f.write_text(json.dumps({"version": 1, "script_roots": ["${CWD}"], "env_names": ["A_X"]}))
-    p = load_policy(f, cwd="/proj", env={})
-    assert p.script_roots == ["/proj"] and p.env_names == ["A_X"]
+    f.write_text(json.dumps({"version": 1, "script_roots": ["/plugins", "${ENV:ROOT_X}"],
+                             "worktree_scripts": ["/main/scripts/f0.py"], "env_names": ["A_X"]}))
+    p = load_policy(f, cwd="/main/.worktrees/w1", env={"ROOT_X": "/main"})
+    assert p.script_roots == ["/plugins", "/main"] and p.env_names == ["A_X"]
+    assert p.worktree_scripts == ["/main/scripts/f0.py"]
     assert load_policy(tmp_path / "missing.json", cwd="/proj", env={}) == Policy()
 
 
@@ -215,6 +295,9 @@ def test_load_policy(tmp_path):
         json.dumps({"version": 1, "script_roots": "x"}),
         json.dumps({"version": 1, "env_names": [1]}),
         json.dumps({"version": 1, "env_names": ["A_*"]}),
+        json.dumps({"version": 1, "script_roots": ["${CWD}"]}),
+        json.dumps({"version": 1, "script_roots": ["/proj/scripts"]}),
+        json.dumps({"version": 1, "worktree_scripts": ["/x/*.py"]}),
     ],
 )
 def test_bad_policy_is_an_error(tmp_path, body):

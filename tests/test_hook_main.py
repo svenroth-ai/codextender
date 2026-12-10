@@ -2,7 +2,15 @@
 
 import json
 
+import pytest
+
 from codextender.hook.main import main, run_hook
+
+
+@pytest.fixture(autouse=True)
+def _log(tmp_path, monkeypatch):
+    monkeypatch.setattr("codextender.hook.main.log_path", lambda: tmp_path / "hook-log.jsonl")
+    return tmp_path / "hook-log.jsonl"
 
 
 def call(capsys, payload, policy=None):
@@ -23,21 +31,52 @@ def test_allow_and_deny_output(capsys):
     assert out["permissionDecision"] == "deny" and "gh pr merge" in out["permissionDecisionReason"]
 
 
-def test_unknown_is_denied_and_logged(capsys, tmp_path, monkeypatch):
-    log = tmp_path / "unknown.log"
-    monkeypatch.setenv("CODEXTENDER_HOOK_LOG", str(log))
+def _lines(log):
+    return [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
+
+
+def test_unknown_is_denied_and_logged(capsys, _log):
     _, out = call(capsys, bash("python -c 'print(1)'"))
     assert out["permissionDecision"] == "deny" and "logged" in out["permissionDecisionReason"]
-    line = json.loads(log.read_text(encoding="utf-8").splitlines()[0])
-    assert line["tool"] == "Bash" and "python" in line["command"] and line["reasons"]
+    row = _lines(_log)[0]
+    assert row["verdict"] == "unknown" and row["tool"] == "Bash" and "python" in row["command"] and row["reasons"]
 
 
-def test_deny_and_allow_are_not_logged(capsys, tmp_path, monkeypatch):
-    log = tmp_path / "unknown.log"
-    monkeypatch.setenv("CODEXTENDER_HOOK_LOG", str(log))
+def test_deny_is_logged_and_allow_is_not(capsys, _log):
     call(capsys, bash("git status"))
+    assert not _log.exists()
     call(capsys, bash("git push --force"))
-    assert not log.exists()
+    assert [r["verdict"] for r in _lines(_log)] == ["deny"]
+
+
+def test_file_tool_denies_are_logged(capsys, _log):
+    call(capsys, {"tool_name": "Read", "tool_input": {"file_path": "/proj/.env"}})
+    assert _lines(_log)[0]["command"] == "/proj/.env"
+
+
+def test_summary_groups_the_log(capsys, _log):
+    call(capsys, bash("python -c 1"))
+    call(capsys, bash("python -c 2"))
+    call(capsys, bash("gh pr merge 3"))
+    assert main(["--summary"]) == 0
+    text = capsys.readouterr().out
+    assert "3 entries (1 denied, 2 unknown" in text
+    assert "Not on the allow list" in text and "python -c" in text
+    assert "Denied by a rule" in text and "gh pr merge" in text
+
+
+def test_summary_without_a_log(capsys):
+    assert main(["--summary"]) == 0
+    assert "No hook log yet" in capsys.readouterr().out
+
+
+def test_non_ascii_stdin_is_decoded_as_utf8(capsys, monkeypatch):
+    import io
+    payload = json.dumps(bash("echo \u0451x; gh pr merge 5; echo \u0451y"), ensure_ascii=False).encode("utf-8")
+    monkeypatch.setattr("sys.stdin", type("S", (), {"buffer": io.BytesIO(payload)})())
+    assert main([]) == 0
+    out = json.loads(capsys.readouterr().out)["hookSpecificOutput"]
+    assert out["permissionDecision"] == "deny"
 
 
 def test_other_tools_have_no_opinion(capsys):
@@ -65,11 +104,12 @@ def test_broken_input_fails_closed(capsys):
 
 
 def test_project_policy_is_loaded_relative_to_cwd(capsys, tmp_path):
-    (tmp_path / ".codextender").mkdir()
-    (tmp_path / ".codextender" / "policy.json").write_text(
-        json.dumps({"version": 1, "script_roots": ["${CWD}"]}), encoding="utf-8")
-    cmd = bash("uv run scripts/x.py", cwd=str(tmp_path))
-    assert call(capsys, cmd)[1]["permissionDecision"] == "deny"  # inactive without --policy
+    work = tmp_path / "main" / "w1"
+    (work / ".codextender").mkdir(parents=True)
+    (work / ".codextender" / "policy.json").write_text(
+        json.dumps({"version": 1, "script_roots": [str(tmp_path / "plugins")]}), encoding="utf-8")
+    cmd = bash(f"uv run {(tmp_path / 'plugins' / 'x.py').as_posix()}", cwd=str(work))
+    assert call(capsys, cmd)[1]["permissionDecision"] == "deny"  # no --policy: default policy
     assert call(capsys, cmd, ".codextender/policy.json")[1]["permissionDecision"] == "allow"
 
 

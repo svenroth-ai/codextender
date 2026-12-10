@@ -239,17 +239,19 @@ claude --settings "$(npx @svenroth-ai/codextender@latest --no-upgrade --print-se
 ```
 
 The file registers a permission hook (`python -m codextender.hook`) that
-parses every Bash and PowerShell command and decides each part: allow, deny
-with a reason, or unknown. Unknown is denied and written to
-`~/.codextender/hook-unknown.log` for review, so nothing waits for a prompt.
-Always denied: `gh pr merge`, force and `+` pushes, pushes to
-`main`/`master`/`refs/*`, recursive deletes, `gh repo delete`, publish
-commands, secret files (`.env`, keys, `~/.ssh`) and writes to the policy and
-settings files. Allowed: read-only git, add/commit, pushes to other branches,
-`gh pr` view/create/edit, tests and builds, and your own scripts once a project
-policy lists their directory. The hook is a guard against agent mistakes, not
-a security boundary. Format, limits and the log: [docs/hook-policy.md](docs/hook-policy.md) and
-[docs/spec.md](docs/spec.md#claude-code-settings-file).
+parses every Bash and PowerShell command and decides each part by a list of
+exact allowed forms. Anything not on the list is denied and logged, so nothing
+waits for a prompt. Merge, force pushes, pushes to `main`, recursive deletes,
+publish commands and secret files are denied with a reason. Scripts run only
+from trusted directories outside the worktree, set in an optional
+`.codextender/policy.json`.
+
+The hook is a control and a guardrail, not protection. It catches model
+mistakes and unwanted actions; it does not stop code that runs its own code
+(tests, `make`, pre-commit hooks). For that you need isolation. Every denied
+and unknown call is logged to `~/.codextender/hook-log.jsonl`; review it with
+`codextender --hook-summary`. Details: [docs/hook-policy.md](docs/hook-policy.md)
+and [docs/spec.md](docs/spec.md#claude-code-settings-file).
 
 ## Autostart (Windows)
 

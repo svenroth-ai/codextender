@@ -158,6 +158,9 @@ def _tokenize(s: str, depth: int) -> list:
                 body = s[i:end]
                 if not quoted and ("$(" in body or "`" in body):
                     raise _Unsupported("heredoc with substitution")
+                if not quoted and redir.target is not None:
+                    names = tuple(m.group(1) or m.group(2) for m in _VAR.finditer(body))
+                    redir.target.vars = redir.target.vars + names
                 i = end
             heredocs = []
             continue
@@ -229,7 +232,7 @@ def _read_word(sc: _Scan, i: int) -> tuple[Word, int]:
         if c in " \t\n;|&<>()":
             break
         if c == "\\":
-            if i + 1 < n:
+            if i + 1 < n and s[i + 1] != "\n":
                 text.append(s[i + 1])
             i += 2
             continue

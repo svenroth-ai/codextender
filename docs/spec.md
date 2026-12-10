@@ -72,6 +72,7 @@ below.
 | `--model SLUG[:ALIAS]` | `gpt-6.2-sol:sol` | Repeatable. Codex model slug to expose, optionally aliased. No catalog is maintained — pass whatever slug your account currently has. |
 | `--no-token-refresh` | off | Disables the background OAuth refresh thread. |
 | `--token-refresh-interval SECONDS` | `1200` (20 min) | Interval the refresh loop targets; mainly for testing. |
+| `--hook-summary` | off | Print the permission hook's deny and unknown log of the last 7 days and exit. |
 | `--print-settings-path` | off | Write the bundled Claude Code settings file to `~/.codextender/claude-settings.json` (hook command filled in), print its path and exit. |
 | `--no-upgrade` (npm wrapper only) | off | Skip the `pip install --upgrade` freshness check on a run where the venv is already installed. |
 
@@ -100,40 +101,31 @@ replace). The proxy never reads it.
 
 #### Permission hook
 
-`src/codextender/hook/` parses the command and judges each sub-command:
-PowerShell with PowerShell's own parser (nothing is executed; one process
-start, about 0.3 s), Bash with a tokeniser. `;`, `&&`, `||`, `|`, newlines,
-redirections and `$( )` / backtick substitutions are followed; inner commands
-must be allowed too. Bash control flow, PowerShell scriptblocks, `iex`, `-c`
-interpreters and background `&` are unknown. Any deny wins, then unknown,
-otherwise allow.
+`src/codextender/hook/` is a control and a guardrail, not protection: it
+catches model mistakes and logs them. Tests, `make`, `package.json` scripts and
+git pre-commit hooks run agent-written code as the user anyway; real
+protection needs isolation (a separate track). Full text, policy format and
+limits: [hook-policy.md](hook-policy.md).
 
-- Always denied (a policy cannot change this): `gh pr merge`, any `--admin`;
-  force pushes (`--force`, `-f`, `--force-with-lease`, `+refspec`), `--all`,
-  `--mirror`, `--tags`, `--delete`, pushes to `main`, `master`, `refs/*` or a
-  version tag, and a bare push from a checkout on `main`/`master`; recursive
-  deletes; `gh repo delete`, `gh release`, `gh workflow run`, `npm publish`,
-  `twine upload`, `uv publish` and similar; `git reset --hard`, `git clean`,
-  `git branch -D`, forced `checkout`/`switch`/`worktree`, `git -c`,
-  `commit --no-verify`; secret files and secret-looking variables
-  (`$env:*TOKEN*`), `printenv`; every write to `.codextender/`,
-  `.claude/settings*.json` and `.git/hooks`.
-- Allowed by default: read-only commands, read-only git plus add/commit/
-  switch/worktree add, `gh pr` view/checks/list/create/edit, GET `gh api`,
-  `uv run pytest` and similar tools, `uvx ruff`, `npm run test|build|lint`,
-  `npx vitest|tsc|playwright`, file commands inside the working directory,
-  `curl` to localhost.
-- Scripts (`uv run x.py`, `python x.py`) are unknown until a project policy
-  lists a script root. The policy is optional and inactive unless the hook
-  command carries `--policy <file>`; format and trust model:
-  [hook-policy.md](hook-policy.md).
-- The log `~/.codextender/hook-unknown.log` (override `CODEXTENDER_HOOK_LOG`)
-  holds one JSON line per unknown call: time, tool, directory, command,
-  reasons. Commands are logged as sent; a command containing a secret is
-  logged with it.
-- Limits: the hook sees the command line only. What a permitted script does
-  inside (its own subprocesses) is not inspected, and the hook is not a
-  security boundary: it guards against agent mistakes.
+- It parses each command (PowerShell with PowerShell's own parser, nothing
+  executed, about 0.3 s; Bash with a tokeniser) and judges every sub-command.
+  `;`, `&&`, `||`, `|`, redirections, `$( )` and `cd` are followed. Any deny
+  wins, then unknown, otherwise allow.
+- It decides by an allow list of exact command forms. Not on the list means
+  unknown: denied and logged. A short list of known-bad forms is denied with a
+  reason: merge and `--admin`, force and `+` pushes, pushes to `main`, `master`,
+  `refs/*` or a version tag, recursive deletes, publish commands, secret files,
+  writes to `.codextender/`, `.claude/settings*.json` and `.git/hooks`.
+- Scripts (`uv run x.py`, `python x.py`) run only below a trusted root that
+  lies outside the worktree (plugin cache, main checkout), listed in the
+  optional project policy `.codextender/policy.json`; a script inside the
+  worktree needs an exact entry in `worktree_scripts`. `uv run pytest` is
+  always on the list.
+- Every deny and unknown call is logged to `~/.codextender/hook-log.jsonl`
+  (fixed location). `codextender --hook-summary` prints the review.
+- Limits: the hook sees the command line only, and flags inside an allowed
+  form are checked against a short list of known-bad options, not against an
+  exhaustive list.
 
 ### Environment read by codextender itself
 

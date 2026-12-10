@@ -65,9 +65,22 @@ function ConvertTo-WordModel($e) {
     throw ('expression ' + $e.GetType().Name)
 }
 
+function ConvertTo-RedirectionModels($redirections) {
+    $redirs = @()
+    foreach ($r in $redirections) {
+        if ($r -is [System.Management.Automation.Language.FileRedirectionAst]) {
+            $op = if ($r.Append) { '>>' } else { '>' }
+            $redirs += , @{ op = $op; target = (ConvertTo-WordModel $r.Location) }
+        } else {
+            $redirs += , @{ op = '>&'; target = (New-Word '1' $false @() @() $false) }
+        }
+    }
+    return @($redirs)
+}
+
 function ConvertTo-CommandUnit($c) {
     if ($c.InvocationOperator -ne 'Unknown') { return (New-Unsupported 'invocation operator') }
-    $argv = @(); $redirs = @()
+    $argv = @()
     foreach ($el in $c.CommandElements) {
         if ($el -is [System.Management.Automation.Language.CommandParameterAst]) {
             $argv += , (New-Word ('-' + $el.ParameterName) $false @() @() $false)
@@ -76,14 +89,7 @@ function ConvertTo-CommandUnit($c) {
             $argv += , (ConvertTo-WordModel $el)
         }
     }
-    foreach ($r in $c.Redirections) {
-        if ($r -is [System.Management.Automation.Language.FileRedirectionAst]) {
-            $op = if ($r.Append) { '>>' } else { '>' }
-            $redirs += , @{ op = $op; target = (ConvertTo-WordModel $r.Location) }
-        } else {
-            $redirs += , @{ op = '>&'; target = (New-Word '1' $false @() @() $false) }
-        }
-    }
+    $redirs = ConvertTo-RedirectionModels $c.Redirections
     @{ argv = @($argv); assigns = @(); redirects = @($redirs) }
 }
 
@@ -94,7 +100,7 @@ function ConvertTo-StatementUnits($st) {
             if ($el -is [System.Management.Automation.Language.CommandAst]) {
                 $out += , (ConvertTo-CommandUnit $el)
             } elseif ($el -is [System.Management.Automation.Language.CommandExpressionAst]) {
-                $out += , @{ expr = (ConvertTo-WordModel $el.Expression); argv = @(); assigns = @(); redirects = @() }
+                $out += , @{ expr = (ConvertTo-WordModel $el.Expression); argv = @(); assigns = @(); redirects = @(ConvertTo-RedirectionModels $el.Redirections) }
             } else { $out += , (New-Unsupported ('pipeline element ' + $el.GetType().Name)) }
         }
         return $out
@@ -133,7 +139,8 @@ try {
     if ($err.Count -gt 0) {
         $units = @(, (New-Unsupported 'parse error'))
     } elseif ($null -ne $ast.BeginBlock -or $null -ne $ast.ProcessBlock -or $null -ne $ast.ParamBlock -or
-              $null -ne $ast.DynamicParamBlock -or $ast.UsingStatements.Count -gt 0) {
+              $null -ne $ast.DynamicParamBlock -or $ast.UsingStatements.Count -gt 0 -or
+              ($null -ne $ast.EndBlock -and $ast.EndBlock.Traps.Count -gt 0)) {
         $units = @(, (New-Unsupported 'script structure'))
     } else {
         foreach ($st in $ast.EndBlock.Statements) { $units += ConvertTo-StatementUnits $st }

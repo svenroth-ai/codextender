@@ -21,7 +21,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "{{PYTHON}} -m codextender.hook",
+            "command": "{{PYTHON}} -m codextender.hook --policy .codextender/policy.json",
             "timeout": 30
           }
         ]

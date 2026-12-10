@@ -96,8 +96,18 @@ def main(argv: list[str] | None = None) -> int:
         "Code with `claude --settings <that path> --permission-mode dontAsk` "
         "instead of auto mode.",
     )
+    parser.add_argument(
+        "--hook-summary",
+        action="store_true",
+        help="Summarise the permission hook's deny and unknown log of the last 7 days and exit.",
+    )
     args = parser.parse_args(argv)
 
+    if args.hook_summary:
+        from .hook.main import summary
+
+        print(summary())
+        return 0
     if args.print_settings_path:
         print(render_claude_settings())
         return 0

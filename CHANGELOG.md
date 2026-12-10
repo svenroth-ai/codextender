@@ -9,12 +9,15 @@ uses [Semantic Versioning](https://semver.org/).
 ### Added
 
 - A permission hook (`python -m codextender.hook`) for sessions in `dontAsk`
-  mode. It parses each Bash and PowerShell command (PowerShell with its own
-  parser), allows or denies every part, and logs commands it does not know to
-  `~/.codextender/hook-unknown.log`. It also guards secret files and the policy
-  and settings files for Read, Edit and Write. An optional project policy
-  (`.codextender/policy.json`) is documented in `docs/hook-policy.md` and is
-  inactive by default. `--check` and `--check-file` test commands without a session.
+  mode. It is a control and a guardrail, not protection. It parses each Bash and
+  PowerShell command (PowerShell with its own parser) and decides by an allow
+  list of exact forms; anything else is denied and logged. Merge, force and
+  `main` pushes, recursive deletes, publish commands and secret files are
+  denied with a reason. Every deny and unknown call goes to
+  `~/.codextender/hook-log.jsonl`; `codextender --hook-summary` prints the
+  review. An optional project policy (`.codextender/policy.json`) adds trusted
+  script directories outside the worktree. `--check` and `--check-file` test
+  commands without a session. See `docs/hook-policy.md`.
 
 ### Changed
 
