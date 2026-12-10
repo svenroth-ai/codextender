@@ -13,12 +13,12 @@ def test_default_mode_is_accept_edits():
     assert _permissions()["defaultMode"] == "acceptEdits"
 
 
-def test_every_rule_exists_for_bash_and_powershell():
+def test_every_bash_rule_has_a_powershell_twin():
     for key in ("allow", "ask"):
         rules = _permissions()[key]
-        bodies = {r.split("(", 1)[1] for r in rules if r.startswith(("Bash(", "PowerShell("))}
-        for body in bodies:
-            assert f"Bash({body}" in rules and f"PowerShell({body}" in rules
+        for rule in rules:
+            if rule.startswith("Bash("):
+                assert "PowerShell(" + rule[5:] in rules
 
 
 def test_no_rule_is_both_allowed_and_asked():

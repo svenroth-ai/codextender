@@ -84,24 +84,31 @@ replace). The proxy never reads it.
 
 - `permissions.defaultMode` is `acceptEdits`, so the auto-mode classifier is
   not used.
-- `permissions.allow` lists read-only git, `git add`/`commit`, pushes to
-  `iterate/*`, `gh pr` commands, test and build commands, and `Edit`/`Write`
-  inside the working directory (`./**`). The file rules matter for
-  unattended runs: `dontAsk` does not auto-allow edits the way `acceptEdits`
-  does.
+- `permissions.allow` lists read-only git (also as `git -C <dir> ...`),
+  `git add`/`commit`, pushes to `iterate/*`, `git branch -d`, `git worktree`,
+  `gh pr` view/checks/create/edit, `gh pr merge` only with `--auto` or
+  `--match-head-commit`, test and build commands, and `Edit`/`Write` inside
+  the working directory (`./**`). The file rules matter for unattended runs:
+  `dontAsk` does not auto-allow edits the way `acceptEdits` does. Under
+  `acceptEdits`, `rm`/`mv`/`cp` inside the working directory are
+  auto-approved, hence the `rm` ask rules.
+- `permissions.ask` lists force-push, pushes to `main`/`master` including
+  refspecs (`x:main`, `x:refs/...`), `gh pr merge --admin`, `git reset
+  --hard`, `git clean`, `git switch -f`, `git worktree remove --force`,
+  `git -c` (runs a program via config), recursive deletes and `wsl
+  --shutdown`. Ask wins over allow when both match. A rule such as `git push *:*` did
+  not match in a live check; `*:main*` style rules do.
 - Unattended runs (iterate, campaigns) launch with
   `--permission-mode dontAsk`, which overrides the file's `defaultMode`.
   Anything not allowed is then denied without a prompt, and `ask` rules
   become hard denials, so nothing hangs waiting for input.
 - Project-specific commands (for example your own scripts) go into your
   `~/.claude/settings.json` `permissions.allow`; it merges with this file.
-- `permissions.ask` lists force-push, pushes to `main`/`master`,
-  `gh pr merge --admin`, `git reset --hard`, `git clean`, recursive deletes
-  and `wsl --shutdown`. Ask wins over allow when both match.
 - Every rule exists twice, as `Bash(...)` and `PowerShell(...)`.
 - Limits: a PowerShell command with `$()` subexpressions always prompts, and
-  rules are not a security boundary (`git -C dir push` is not matched by
-  `git push *`).
+  rules are not a security boundary: a wrapper such as `uv run python -c`
+  or an env-var prefix can run a command no rule names, so the ask list
+  guards against agent mistakes, not against a determined one.
 
 ### Environment read by codextender itself
 
