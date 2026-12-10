@@ -1,50 +1,62 @@
-"""The bundled Claude Code settings file stays well-formed and consistent."""
+"""The bundled Claude Code settings file stays small and wired to the hook."""
 
 import json
 
-from codextender.cli import CLAUDE_SETTINGS_PATH, main
+from codextender.cli import main
+from codextender.settings_file import TEMPLATE_PATH, render
 
 
-def _permissions():
-    return json.loads(CLAUDE_SETTINGS_PATH.read_text(encoding="utf-8"))["permissions"]
+def _template():
+    return json.loads(TEMPLATE_PATH.read_text(encoding="utf-8"))
 
 
 def test_default_mode_is_accept_edits():
-    assert _permissions()["defaultMode"] == "acceptEdits"
+    assert _template()["permissions"]["defaultMode"] == "acceptEdits"
 
 
-# PowerShell rules match case-insensitively. Rules that depend on letter case
-# (-c vs -C, -d vs -D, -b vs -B) exist for Bash only, and so does every allow
-# rule starting with `git -C` (it would also free `git -c <program> ...`) and
-# `git switch *` (it would also free `git switch -C main`).
-BASH_ONLY = {"git -c *", "git -C * -c *", "git switch -C*", "git branch -d*", "git checkout -b*",
-             "git -C * checkout -b*", "git switch *"}
+def test_no_ask_rules_because_they_beat_a_hook_allow():
+    assert "ask" not in _template()["permissions"]
+    assert "deny" not in _template()["permissions"]
 
 
-def _bash_only(body, kind):
-    return body in BASH_ONLY or (kind == "allow" and body.startswith("git -C "))
-
-
-def test_bash_and_powershell_rules_match_except_bash_only_ones():
-    for key in ("allow", "ask"):
-        rules = _permissions()[key]
-        bash = {r[5:-1] for r in rules if r.startswith("Bash(")}
-        ps = {r[11:-1] for r in rules if r.startswith("PowerShell(")}
-        assert bash - ps == {b for b in bash if _bash_only(b, key)}
-        assert not {b for b in ps if _bash_only(b, key)}
-        assert ps - bash <= {"Remove-Item *-r*"}
-
-
-def test_no_rule_is_both_allowed_and_asked():
-    p = _permissions()
-    assert not set(p["allow"]) & set(p["ask"])
-
-
-def test_no_broad_allow_rule():
-    for rule in _permissions()["allow"]:
+def test_allow_list_is_small_and_has_no_broad_rule():
+    allow = _template()["permissions"]["allow"]
+    assert len(allow) <= 12
+    for rule in allow:
         assert rule not in ("Bash", "Bash(*)", "PowerShell", "PowerShell(*)")
 
 
-def test_print_settings_path(capsys):
+def test_worktree_edit_rule_is_shipped():
+    assert "Edit(//**/.worktrees/**)" in _template()["permissions"]["allow"]
+    assert "Edit(./**)" in _template()["permissions"]["allow"]
+
+
+def test_bash_and_powershell_rules_are_twins():
+    allow = _template()["permissions"]["allow"]
+    bash = {r[5:-1] for r in allow if r.startswith("Bash(")}
+    ps = {r[11:-1] for r in allow if r.startswith("PowerShell(")}
+    assert bash == ps
+
+
+def test_hook_covers_shell_and_file_tools():
+    hook = _template()["hooks"]["PreToolUse"][0]
+    for tool in ("Bash", "PowerShell", "Read", "Edit", "Write"):
+        assert tool in hook["matcher"].split("|")
+    assert "codextender.hook" in hook["hooks"][0]["command"]
+
+
+def test_render_fills_in_the_interpreter(tmp_path, monkeypatch):
+    monkeypatch.setattr("codextender.settings_file.rendered_path", lambda: tmp_path / "s.json")
+    out = render(python="C:\\Py thon\\python.exe")
+    data = json.loads(out.read_text(encoding="utf-8"))
+    cmd = data["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+    assert cmd == '"C:/Py thon/python.exe" -m codextender.hook --policy .codextender/policy.json'
+    assert "{{" not in out.read_text(encoding="utf-8")
+
+
+def test_print_settings_path(capsys, tmp_path, monkeypatch):
+    monkeypatch.setattr("codextender.settings_file.rendered_path", lambda: tmp_path / "s.json")
     assert main(["--print-settings-path"]) == 0
-    assert capsys.readouterr().out.strip() == str(CLAUDE_SETTINGS_PATH)
+    printed = capsys.readouterr().out.strip()
+    assert printed == str(tmp_path / "s.json")
+    assert json.loads((tmp_path / "s.json").read_text(encoding="utf-8"))["permissions"]

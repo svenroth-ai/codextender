@@ -72,50 +72,60 @@ below.
 | `--model SLUG[:ALIAS]` | `gpt-6.2-sol:sol` | Repeatable. Codex model slug to expose, optionally aliased. No catalog is maintained — pass whatever slug your account currently has. |
 | `--no-token-refresh` | off | Disables the background OAuth refresh thread. |
 | `--token-refresh-interval SECONDS` | `1200` (20 min) | Interval the refresh loop targets; mainly for testing. |
-| `--print-settings-path` | off | Print the path of the bundled Claude Code settings file and exit. |
+| `--hook-summary` | off | Print the permission hook's deny and unknown log of the last 7 days and exit. |
+| `--print-settings-path` | off | Write the bundled Claude Code settings file to `~/.codextender/claude-settings.json` (hook command filled in), print its path and exit. |
 | `--no-upgrade` (npm wrapper only) | off | Skip the `pip install --upgrade` freshness check on a run where the venv is already installed. |
 
 ### Claude Code settings file
 
-`src/codextender/claude-settings.json` is shipped with the package.
-`codextender --print-settings-path` prints its path; `claude --settings <path>`
-loads it on top of `~/.claude/settings.json` (it merges, it does not
+`src/codextender/claude-settings.json` is a template shipped with the package.
+`codextender --print-settings-path` renders it (the `{{PYTHON}}` placeholder in
+the hook command becomes the interpreter running codextender) to
+`~/.codextender/claude-settings.json` and prints that path. `claude --settings
+<path>` loads it on top of `~/.claude/settings.json` (it merges, it does not
 replace). The proxy never reads it.
 
 - `permissions.defaultMode` is `acceptEdits`, so the auto-mode classifier is
-  not used.
-- `permissions.allow` lists read-only git (also as `git -C <dir> ...`),
-  `git add`/`commit`, pushes to `iterate/*`, `git branch -d`, `git worktree` add/list/remove/prune,
-  `gh pr` view/checks/create/edit, `gh pr merge` only with `--auto` or
-  `--match-head-commit` (the latter merges immediately), test and build commands, and `Edit` (which also
-  covers writes) inside the working directory (`./**`). The file rules matter for unattended runs:
-  `dontAsk` does not auto-allow edits the way `acceptEdits` does. Under
-  `acceptEdits`, `rm`/`mv`/`cp` inside the working directory are
-  auto-approved, hence the `rm` ask rules.
-- `permissions.ask` lists force-push, pushes to `main`/`master` including
-  refspecs (`x:main`, `x:refs/...`), `gh pr merge --admin`, `git reset
-  --hard`, `git clean`, `git switch -f`/`--force`, `git worktree remove -f`/`--force`,
-  `git worktree add -B`,
-  `git -c` (runs a program via config), recursive deletes and `wsl
-  --shutdown`. Ask wins over allow when both match. A rule such as `git push *:*` did
-  not match in a live check; `*:main*` style rules do.
-- Unattended runs (iterate, campaigns) launch with
-  `--permission-mode dontAsk`, which overrides the file's `defaultMode`.
-  Anything not allowed is then denied without a prompt, and `ask` rules
-  become hard denials, so nothing hangs waiting for input.
-- Project-specific commands (for example your own scripts) go into your
-  `~/.claude/settings.json` `permissions.allow`; it merges with this file.
-- Rules exist as `Bash(...)` and `PowerShell(...)`. PowerShell rules match
-  case-insensitively, so some rules exist for Bash only: those that depend on
-  letter case (`git -c`, `git switch -C`, `git branch -d`, `git checkout -b`),
-  `git switch *`, and every `git -C <dir> ...` allow rule (each would also
-  free `git -c <program> ...`). In PowerShell, plain `git` in the working
-  directory is allowed; `git -C`, `git switch` and `git checkout -b` are not
-  (denied under `dontAsk`). Use the Bash tool for those.
-- Limits: a PowerShell command with `$()` subexpressions always prompts, and
-  rules are not a security boundary: a wrapper such as `uv run python -c`
-  or an env-var prefix can run a command no rule names, so the ask list
-  guards against agent mistakes, not against a determined one.
+  not used. Launchers pass `--permission-mode dontAsk` for unattended runs; the
+  flag overrides the file.
+- `permissions.allow` is a small fixed set: `git status`/`diff`/`log` (Bash and
+  PowerShell), `Edit(./**)` (also covers `Write`), `Edit(//**/.worktrees/**)`
+  (campaign unit worktrees are siblings of the session directory; this form
+  matched in a live check where `//c/...`, `../**` and `--add-dir` did not
+  under `dontAsk`), `Agent` and `EnterWorktree`.
+- There are no `ask` rules. An `ask` rule beats a hook allow, and under
+  `dontAsk` it becomes a hard denial, so the hook owns every decision.
+- `hooks.PreToolUse` runs `python -m codextender.hook` for Bash, PowerShell,
+  Read, Edit, Write, MultiEdit and NotebookEdit. A hook `allow` lets a command
+  run under `dontAsk` that no rule names (checked live for Bash and PowerShell).
+
+#### Permission hook
+
+`src/codextender/hook/` is a control and a guardrail, not protection: it
+catches model mistakes and logs them. Tests, `make`, `package.json` scripts and
+git pre-commit hooks run agent-written code as the user anyway; real
+protection needs isolation (a separate track). Full text, policy format and
+limits: [hook-policy.md](hook-policy.md).
+
+- It parses each command (PowerShell with PowerShell's own parser, nothing
+  executed, about 0.3 s; Bash with a tokeniser) and judges every sub-command.
+  `;`, `&&`, `||`, `|`, redirections, `$( )` and `cd` are followed. Any deny
+  wins, then unknown, otherwise allow.
+- It decides by an allow list of exact command forms. Not on the list means
+  unknown: denied and logged. A short list of known-bad forms is denied with a
+  reason: merge and `--admin`, force and `+` pushes, pushes to `main`, `master`,
+  `refs/*` or a version tag, recursive deletes, publish commands, secret files,
+  writes to `.codextender/`, `.claude/settings*.json` and `.git/hooks`.
+- Scripts (`uv run x.py`, `python x.py`) run only below a trusted root that
+  lies outside the worktree (plugin cache, main checkout), listed in the
+  optional project policy `.codextender/policy.json`; a script inside the
+  worktree needs an exact entry in `worktree_scripts`. `uv run pytest` is
+  always on the list.
+- Every deny and unknown call is logged to `~/.codextender/hook-log.jsonl`
+  (fixed location). `codextender --hook-summary` prints the review.
+- Limits: the hook sees the command line only, and flags inside an allowed
+  form are checked against a short list of known-bad options, not against an
+  exhaustive list.
 
 ### Environment read by codextender itself
 

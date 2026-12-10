@@ -230,30 +230,28 @@ list what models it's currently serving, without invoking `codex` itself:
 
 Auto mode needs Claude Code's own classifier, and behind a gateway that
 classifier falls back to your Codex model. To not depend on it, launch with
-the bundled settings file:
+the bundled settings file and `dontAsk`:
 
 ```bash
-claude --settings "$(codextender --print-settings-path)"
+claude --settings "$(codextender --print-settings-path)" --permission-mode dontAsk
 # installed through npx:
-claude --settings "$(npx @svenroth-ai/codextender@latest --no-upgrade --print-settings-path)"
+claude --settings "$(npx @svenroth-ai/codextender@latest --no-upgrade --print-settings-path)" --permission-mode dontAsk
 ```
 
-It sets `defaultMode: acceptEdits` and an allow list: read-only git, `git add`
-and `commit`, pushes to `iterate/*`, `gh pr` commands, tests and builds, and
-edits inside the working directory. These ask: force-pushes, pushes to
-`main`/`master` (including `iterate/x:main`, `+main`, `--tags`), `gh pr merge
---admin`, hard resets, recursive deletes, `git -c` (Bash) and `wsl --shutdown`. In PowerShell, `git -C`, `git switch`
-and `git checkout -b` are not allowed (case-insensitive matching); use Bash
-for them. Most
-other commands not on the list ask too; under `acceptEdits`, file commands
-such as `rm`, `mv`, `cp` and `mkdir` inside the working directory run without
-asking. `gh pr merge` is allowed only with `--auto` or
-`--match-head-commit`.
+The file registers a permission hook (`python -m codextender.hook`) that
+parses every Bash and PowerShell command and decides each part by a list of
+exact allowed forms. Anything not on the list is denied and logged, so nothing
+waits for a prompt. Merge, force pushes, pushes to `main`, recursive deletes,
+publish commands and secret files are denied with a reason. Scripts run only
+from trusted directories outside the worktree, set in an optional
+`.codextender/policy.json`.
 
-For unattended runs add `--permission-mode dontAsk`: the same rules apply, but
-what would ask is denied instead. Rules guard against agent mistakes, they
-are not a security boundary. Details and limits:
-[docs/spec.md](docs/spec.md#claude-code-settings-file).
+The hook is a control and a guardrail, not protection. It catches model
+mistakes and unwanted actions; it does not stop code that runs its own code
+(tests, `make`, pre-commit hooks). For that you need isolation. Every denied
+and unknown call is logged to `~/.codextender/hook-log.jsonl`; review it with
+`codextender --hook-summary`. Details: [docs/hook-policy.md](docs/hook-policy.md)
+and [docs/spec.md](docs/spec.md#claude-code-settings-file).
 
 ## Autostart (Windows)
 

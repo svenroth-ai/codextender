@@ -20,11 +20,11 @@ from . import patch
 from .auth import CodexAuthError, load_credentials, resolve_codex_binary
 from .config import CODEX_RESPONSES_API_BASE, render_config_yaml
 from .refresh import DEFAULT_REFRESH_INTERVAL_SECONDS, start_background_refresh
+from .settings_file import render as render_claude_settings
 
 logger = logging.getLogger("codextender")
 
 DEFAULT_PORT = 4000
-CLAUDE_SETTINGS_PATH = Path(__file__).with_name("claude-settings.json")
 
 
 def _force_utf8_streams() -> None:
@@ -91,15 +91,25 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--print-settings-path",
         action="store_true",
-        help="Print the path of the bundled Claude Code settings file "
-        "(claude-settings.json) and exit. Launch Claude Code with "
-        "`claude --settings <that path>` to run on acceptEdits with a "
-        "narrow allow list instead of auto mode.",
+        help="Write the bundled Claude Code settings file (with the permission "
+        "hook command filled in) and print its path, then exit. Launch Claude "
+        "Code with `claude --settings <that path> --permission-mode dontAsk` "
+        "instead of auto mode.",
+    )
+    parser.add_argument(
+        "--hook-summary",
+        action="store_true",
+        help="Summarise the permission hook's deny and unknown log of the last 7 days and exit.",
     )
     args = parser.parse_args(argv)
 
+    if args.hook_summary:
+        from .hook.main import summary
+
+        print(summary())
+        return 0
     if args.print_settings_path:
-        print(CLAUDE_SETTINGS_PATH)
+        print(render_claude_settings())
         return 0
 
     model_pairs = _parse_model_args(args.models or ["gpt-6.2-sol:sol"])

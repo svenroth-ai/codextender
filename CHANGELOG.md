@@ -4,6 +4,29 @@ All notable changes are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- A permission hook (`python -m codextender.hook`) for sessions in `dontAsk`
+  mode. It is a control and a guardrail, not protection. It parses each Bash and
+  PowerShell command (PowerShell with its own parser) and decides by an allow
+  list of exact forms; anything else is denied and logged. Merge, force and
+  `main` pushes, recursive deletes, publish commands and secret files are
+  denied with a reason. Every deny and unknown call goes to
+  `~/.codextender/hook-log.jsonl`; `codextender --hook-summary` prints the
+  review. An optional project policy (`.codextender/policy.json`) adds trusted
+  script directories outside the worktree. `--check` and `--check-file` test
+  commands without a session. See `docs/hook-policy.md`.
+
+### Changed
+
+- `claude-settings.json` is now a template: the allow list shrinks to a small
+  fixed set, all `ask` rules are gone (they beat a hook allow), and the hook
+  is registered. `--print-settings-path` renders it to
+  `~/.codextender/claude-settings.json` and prints that path. Launch with
+  `--permission-mode dontAsk`.
+
 ## [0.6.0] - 2026-12-10
 
 ### Added
