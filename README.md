@@ -241,9 +241,13 @@ claude --settings "$(npx @svenroth-ai/codextender@latest --no-upgrade --print-se
 It sets `defaultMode: acceptEdits` and an allow list: read-only git, `git add`
 and `commit`, pushes to `iterate/*`, `gh pr` commands, tests and builds, and
 edits inside the working directory. These ask: force-pushes, pushes to
-`main`/`master` (including `iterate/x:main`), `gh pr merge --admin`, hard
-resets, recursive deletes, `git -c` and `wsl --shutdown`. So does everything
-not listed. `gh pr merge` is allowed only with `--auto` or
+`main`/`master` (including `iterate/x:main`, `+main`, `--tags`), `gh pr merge
+--admin`, hard resets, recursive deletes, `git -c` (Bash) and `wsl --shutdown`. In PowerShell, `git -C`, `git switch`
+and `git checkout -b` are not allowed (case-insensitive matching); use Bash
+for them. Most
+other commands not on the list ask too; under `acceptEdits`, file commands
+such as `rm`, `mv`, `cp` and `mkdir` inside the working directory run without
+asking. `gh pr merge` is allowed only with `--auto` or
 `--match-head-commit`.
 
 For unattended runs add `--permission-mode dontAsk`: the same rules apply, but

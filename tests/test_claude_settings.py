@@ -13,12 +13,26 @@ def test_default_mode_is_accept_edits():
     assert _permissions()["defaultMode"] == "acceptEdits"
 
 
-def test_every_bash_rule_has_a_powershell_twin():
+# PowerShell rules match case-insensitively. Rules that depend on letter case
+# (-c vs -C, -d vs -D, -b vs -B) exist for Bash only, and so does every allow
+# rule starting with `git -C` (it would also free `git -c <program> ...`) and
+# `git switch *` (it would also free `git switch -C main`).
+BASH_ONLY = {"git -c *", "git -C * -c *", "git switch -C*", "git branch -d*", "git checkout -b*",
+             "git -C * checkout -b*", "git switch *"}
+
+
+def _bash_only(body, kind):
+    return body in BASH_ONLY or (kind == "allow" and body.startswith("git -C "))
+
+
+def test_bash_and_powershell_rules_match_except_bash_only_ones():
     for key in ("allow", "ask"):
         rules = _permissions()[key]
-        for rule in rules:
-            if rule.startswith("Bash("):
-                assert "PowerShell(" + rule[5:] in rules
+        bash = {r[5:-1] for r in rules if r.startswith("Bash(")}
+        ps = {r[11:-1] for r in rules if r.startswith("PowerShell(")}
+        assert bash - ps == {b for b in bash if _bash_only(b, key)}
+        assert not {b for b in ps if _bash_only(b, key)}
+        assert ps - bash <= {"Remove-Item *-r*"}
 
 
 def test_no_rule_is_both_allowed_and_asked():

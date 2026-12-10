@@ -15,20 +15,24 @@ from codextender.cli import CLAUDE_SETTINGS_PATH
 PERMS = json.loads(CLAUDE_SETTINGS_PATH.read_text(encoding="utf-8"))["permissions"]
 
 
-def _bodies(kind):
-    return [r[5:-1] for r in PERMS[kind] if r.startswith("Bash(")]
+def _bodies(kind, shell):
+    prefix = "Bash(" if shell == "bash" else "PowerShell("
+    return [r[len(prefix):-1] for r in PERMS[kind] if r.startswith(prefix)]
 
 
-def _matches(body, command):
+def _matches(body, command, shell):
+    # PowerShell rules match case-insensitively (documented), Bash rules do not.
+    if shell == "powershell":
+        body, command = body.lower(), command.lower()
     if fnmatch.fnmatchcase(command, body):
         return True
     return body.endswith(" *") and command == body[:-2]
 
 
-def verdict(command):
-    if any(_matches(b, command) for b in _bodies("ask")):
+def verdict(command, shell="bash"):
+    if any(_matches(b, command, shell) for b in _bodies("ask", shell)):
         return "ask"
-    if any(_matches(b, command) for b in _bodies("allow")):
+    if any(_matches(b, command, shell) for b in _bodies("allow", shell)):
         return "allow"
     return "none"
 
@@ -67,9 +71,42 @@ CASES = [
     ("npx vitest run", "allow"),
     ("npx vitest-foo", "none"),
     ("curl https://example.com", "none"),
+    ("git switch iterate/add-feature", "allow"),
+    ("git switch -c iterate/2026-12-09-wf-f16-grade", "allow"),
+    ("git switch -f main", "ask"),
+    ("git push origin iterate/x +main", "ask"),
+    ("git push origin --tags", "ask"),
+    ("git push --mirror", "ask"),
+    ("git push origin iterate/x refs/heads/main", "ask"),
+    ("git worktree remove -f x", "ask"),
+    ("git worktree remove x", "allow"),
+    ("git -C /repo push origin --tags", "ask"),
+    ("git worktree remove .worktrees/add-feature", "allow"),
+    ("git worktree remove .worktrees/campaign-x--f1", "allow"),
+    ("git worktree add -B main ../wt origin/x", "ask"),
+    ("git -C /repo checkout -b iterate/x main", "allow"),
+]
+
+# PowerShell matches case-insensitively: the Bash-only rules must not exist there,
+# and ordinary git -C use must not hit the `git -c` ask rule.
+PS_CASES = [
+    ("git -c core.hooksPath=/dev/null commit -m x", "none"),
+    ("git -c core.sshCommand=evil push", "none"),
+    ("git switch -C main origin/iterate/x", "none"),
+    ("git status --short", "allow"),
+    ("git add -A", "allow"),
+    ("git branch -D x", "none"),
+    ("git switch -c iterate/x", "none"),
+    ("git push origin iterate/x +main", "ask"),
+    ("git push --force origin x", "ask"),
 ]
 
 
 @pytest.mark.parametrize("command,expected", CASES)
 def test_verdict(command, expected):
     assert verdict(command) == expected
+
+
+@pytest.mark.parametrize("command,expected", PS_CASES)
+def test_powershell_verdict(command, expected):
+    assert verdict(command, "powershell") == expected
