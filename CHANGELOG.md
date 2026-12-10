@@ -4,6 +4,22 @@ All notable changes are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [0.6.0] - 2026-12-10
+
+### Added
+
+- A Claude Code settings file, `claude-settings.json`, so a session can run
+  with few permission prompts without auto mode. Auto mode needs Claude
+  Code's own classifier, which cannot run behind the proxy. The file sets
+  `acceptEdits`, an allow list for the usual git, `gh pr`, test and build
+  commands, and ask rules for force-pushes, pushes to `main`, admin merges,
+  hard resets and recursive deletes. Every rule is a `Bash` and, where case
+  does not change its meaning, a `PowerShell` rule.
+- `codextender --print-settings-path` prints the file's path. Launch with
+  `claude --settings "$(codextender --print-settings-path)"`, and add
+  `--permission-mode dontAsk` for unattended runs (what would ask is denied).
+- A test table that maps commands to allow, ask or none, per shell.
+
 ## [0.5.0] - 2026-12-02
 
 ### Added
