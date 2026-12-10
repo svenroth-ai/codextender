@@ -226,6 +226,31 @@ list what models it's currently serving, without invoking `codex` itself:
   the standard OpenAI list shape, `id` being the alias:
   `{"data":[{"id":"sol","object":"model",...}],"object":"list"}`.
 
+### Fewer permission prompts without auto mode
+
+Auto mode needs Claude Code's own classifier, and behind a gateway that
+classifier falls back to your Codex model. To not depend on it, launch with
+the bundled settings file:
+
+```bash
+claude --settings "$(codextender --print-settings-path)"
+# installed through npx:
+claude --settings "$(npx @svenroth-ai/codextender@latest --no-upgrade --print-settings-path)"
+```
+
+It sets `defaultMode: acceptEdits` and an allow list: read-only git, `git add`
+and `commit`, pushes to `iterate/*`, `gh pr` commands, tests and builds, and
+edits inside the working directory. These ask: force-pushes, pushes to
+`main`/`master` (including `iterate/x:main`), `gh pr merge --admin`, hard
+resets, recursive deletes, `git -c` and `wsl --shutdown`. So does everything
+not listed. `gh pr merge` is allowed only with `--auto` or
+`--match-head-commit`.
+
+For unattended runs add `--permission-mode dontAsk`: the same rules apply, but
+what would ask is denied instead. Rules guard against agent mistakes, they
+are not a security boundary. Details and limits:
+[docs/spec.md](docs/spec.md#claude-code-settings-file).
+
 ## Autostart (Windows)
 
 ```powershell

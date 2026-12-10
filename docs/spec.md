@@ -72,7 +72,43 @@ below.
 | `--model SLUG[:ALIAS]` | `gpt-6.2-sol:sol` | Repeatable. Codex model slug to expose, optionally aliased. No catalog is maintained — pass whatever slug your account currently has. |
 | `--no-token-refresh` | off | Disables the background OAuth refresh thread. |
 | `--token-refresh-interval SECONDS` | `1200` (20 min) | Interval the refresh loop targets; mainly for testing. |
+| `--print-settings-path` | off | Print the path of the bundled Claude Code settings file and exit. |
 | `--no-upgrade` (npm wrapper only) | off | Skip the `pip install --upgrade` freshness check on a run where the venv is already installed. |
+
+### Claude Code settings file
+
+`src/codextender/claude-settings.json` is shipped with the package.
+`codextender --print-settings-path` prints its path; `claude --settings <path>`
+loads it on top of `~/.claude/settings.json` (it merges, it does not
+replace). The proxy never reads it.
+
+- `permissions.defaultMode` is `acceptEdits`, so the auto-mode classifier is
+  not used.
+- `permissions.allow` lists read-only git (also as `git -C <dir> ...`),
+  `git add`/`commit`, pushes to `iterate/*`, `git branch -d`, `git worktree`,
+  `gh pr` view/checks/create/edit, `gh pr merge` only with `--auto` or
+  `--match-head-commit`, test and build commands, and `Edit`/`Write` inside
+  the working directory (`./**`). The file rules matter for unattended runs:
+  `dontAsk` does not auto-allow edits the way `acceptEdits` does. Under
+  `acceptEdits`, `rm`/`mv`/`cp` inside the working directory are
+  auto-approved, hence the `rm` ask rules.
+- `permissions.ask` lists force-push, pushes to `main`/`master` including
+  refspecs (`x:main`, `x:refs/...`), `gh pr merge --admin`, `git reset
+  --hard`, `git clean`, `git switch -f`, `git worktree remove --force`,
+  `git -c` (runs a program via config), recursive deletes and `wsl
+  --shutdown`. Ask wins over allow when both match. A rule such as `git push *:*` did
+  not match in a live check; `*:main*` style rules do.
+- Unattended runs (iterate, campaigns) launch with
+  `--permission-mode dontAsk`, which overrides the file's `defaultMode`.
+  Anything not allowed is then denied without a prompt, and `ask` rules
+  become hard denials, so nothing hangs waiting for input.
+- Project-specific commands (for example your own scripts) go into your
+  `~/.claude/settings.json` `permissions.allow`; it merges with this file.
+- Every rule exists twice, as `Bash(...)` and `PowerShell(...)`.
+- Limits: a PowerShell command with `$()` subexpressions always prompts, and
+  rules are not a security boundary: a wrapper such as `uv run python -c`
+  or an env-var prefix can run a command no rule names, so the ask list
+  guards against agent mistakes, not against a determined one.
 
 ### Environment read by codextender itself
 
