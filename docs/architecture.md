@@ -200,8 +200,8 @@ Rules, hook behaviour and limits: see docs/spec.md and docs/hook-policy.md.
 
 ## Why litellm is pinned to an exact version
 
-All four `patch.py` monkeypatches target specific classes/methods inside
-LiteLLM's Anthropic-Responses translation internals — not LiteLLM's public
+All five `patch.py` monkeypatches target specific classes/methods inside
+LiteLLM's Anthropic-Responses translation internals (the fifth, on the chat to Responses bridge, serves the auto mode classifier) — not LiteLLM's public
 API. Pinning (`pyproject.toml`) means a future LiteLLM release can't
 silently change those internals out from under the patches; a version bump
 here is a deliberate act that must re-verify each patch still applies

@@ -64,6 +64,13 @@ CODEX_RESPONSES_API_BASE = "https://chatgpt.com/backend-api/codex"
 
 PROXY_MASTER_KEY = "sk-codextender-local"
 
+# Deployment name of the auto-mode classifier (see render_config_yaml).
+CLASSIFIER_DEPLOYMENT = "codextender-classifier"
+
+# Default classifier model. Measured against gpt-6-luna and gpt-6.2-sol (see
+# docs/spec.md): same catch rate, no false alarm on routine git work.
+DEFAULT_CLASSIFIER_MODEL = "codex-auto-review"
+
 # Declared context window for this model family (see the module docstring's
 # "max_input_tokens" note for why this overrides LiteLLM's own cost-map
 # guess). Consumers such as Claude Code's context-window sizing
@@ -78,19 +85,28 @@ def render_config_yaml(
     api_base: str,
     access_token: str,
     account_id: str | None,
+    classifier_model: str | None = None,
 ) -> str:
     """``models`` is a list of ``(alias, model_slug)`` pairs — one
     ``model_list`` entry each, all sharing the same Codex credentials/quirks.
+    ``classifier_model`` is a Codex model slug that judges every tool call for
+    Claude Code's auto mode (None leaves the server-side classifier off).
     """
     extra_headers = {"originator": "codextender"}
     if account_id:
         extra_headers["chatgpt-account-id"] = account_id
 
-    def entry(name: str, model: str) -> dict:
+    def entry(name: str, model: str, *, via_responses: bool = False) -> dict:
+        # `openai/responses/<slug>` makes LiteLLM send a chat-completions call
+        # (which is what its server-side classifier issues) to the Responses
+        # API. Plain `openai/<slug>` would hit /chat/completions, which the
+        # Codex endpoint answers with 404. Its `stream` is forced in patch.py,
+        # not in extra_body: the classifier needs one finished response and
+        # extra_body would make LiteLLM hand back a stream.
         return {
             "model_name": name,
             "litellm_params": {
-                "model": f"openai/{model}",
+                "model": f"openai/responses/{model}" if via_responses else f"openai/{model}",
                 "api_base": api_base,
                 "api_key": access_token,
                 "extra_headers": extra_headers,
@@ -98,7 +114,7 @@ def render_config_yaml(
                 # client request: Claude Code's auto-mode classifier
                 # requests send `stream: false`, which this endpoint 400s
                 # on ("Stream must be set to true"). See module docstring.
-                "extra_body": {"store": False, "stream": True},
+                "extra_body": {"store": False} if via_responses else {"store": False, "stream": True},
                 "drop_params": True,
                 "additional_drop_params": ["max_output_tokens", "max_tokens", "user"],
             },
@@ -110,8 +126,15 @@ def render_config_yaml(
 
     model_list = [entry(alias, model) for alias, model in models]
 
+    general_settings: dict = {"master_key": PROXY_MASTER_KEY}
+    if classifier_model:
+        model_list.append(entry(CLASSIFIER_DEPLOYMENT, classifier_model, via_responses=True))
+        # LiteLLM >= 1.107.0 judges every tool call with this deployment and
+        # answers Claude Code's `safeguards` field server-side.
+        general_settings["safeguards_classifier_model"] = CLASSIFIER_DEPLOYMENT
+
     config = {
         "model_list": model_list,
-        "general_settings": {"master_key": PROXY_MASTER_KEY},
+        "general_settings": general_settings,
     }
     return yaml.safe_dump(config, sort_keys=False)

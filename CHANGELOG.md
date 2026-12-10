@@ -4,6 +4,20 @@ All notable changes are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Server-side auto mode classifier: `--classifier-model <slug>` (default
+  `codex-auto-review`, `off` disables) sets LiteLLM's
+  `safeguards_classifier_model`, so Claude Code's auto mode works behind the
+  proxy without its own classifier.
+
+### Changed
+
+- LiteLLM pin 1.106.6 to 1.113.1. The system role patch forwards all
+  arguments, because newer releases add parameters to `translate_request`.
+
 ## [0.7.0] - 2026-12-10
 
 ### Added

@@ -18,7 +18,11 @@ from pathlib import Path
 
 from . import patch
 from .auth import CodexAuthError, load_credentials, resolve_codex_binary
-from .config import CODEX_RESPONSES_API_BASE, render_config_yaml
+from .config import (
+    CODEX_RESPONSES_API_BASE,
+    DEFAULT_CLASSIFIER_MODEL,
+    render_config_yaml,
+)
 from .refresh import DEFAULT_REFRESH_INTERVAL_SECONDS, start_background_refresh
 from .settings_file import render as render_claude_settings
 
@@ -97,6 +101,15 @@ def main(argv: list[str] | None = None) -> int:
         "instead of auto mode.",
     )
     parser.add_argument(
+        "--classifier-model",
+        metavar="SLUG",
+        default=DEFAULT_CLASSIFIER_MODEL,
+        help="Codex model slug that judges every tool call for Claude Code's "
+        "auto mode (LiteLLM safeguards_classifier_model; any alias or "
+        "slug your account offers). Pass 'off' to disable the server-side "
+        f"classifier. Default: {DEFAULT_CLASSIFIER_MODEL}.",
+    )
+    parser.add_argument(
         "--hook-summary",
         action="store_true",
         help="Summarise the permission hook's deny and unknown log of the last 7 days and exit.",
@@ -130,6 +143,7 @@ def main(argv: list[str] | None = None) -> int:
         api_base=CODEX_RESPONSES_API_BASE,
         access_token=creds.access_token,
         account_id=creds.account_id,
+        classifier_model=None if args.classifier_model == "off" else args.classifier_model,
     )
 
     with tempfile.TemporaryDirectory(prefix="codextender-") as tmp_dir:
