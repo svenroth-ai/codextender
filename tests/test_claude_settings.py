@@ -13,12 +13,19 @@ def test_default_mode_is_accept_edits():
     assert _permissions()["defaultMode"] == "acceptEdits"
 
 
-def test_every_bash_rule_has_a_powershell_twin():
+# Rules whose meaning depends on letter case (-c vs -C, -d vs -D, -b vs -B).
+# PowerShell rules match case-insensitively, so these exist for Bash only.
+CASE_SENSITIVE_BASH_ONLY = {"git -c *", "git -C * -c *", "git switch -C*", "git branch -d*", "git checkout -b*"}
+
+
+def test_bash_and_powershell_rules_match_except_case_sensitive_ones():
     for key in ("allow", "ask"):
         rules = _permissions()[key]
-        for rule in rules:
-            if rule.startswith("Bash("):
-                assert "PowerShell(" + rule[5:] in rules
+        bash = {r[5:-1] for r in rules if r.startswith("Bash(")}
+        ps = {r[11:-1] for r in rules if r.startswith("PowerShell(")}
+        assert bash - ps == CASE_SENSITIVE_BASH_ONLY & bash
+        # PowerShell-only rules are listed here on purpose
+        assert ps - bash <= {"Remove-Item *-r*"}
 
 
 def test_no_rule_is_both_allowed_and_asked():

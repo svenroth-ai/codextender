@@ -87,8 +87,8 @@ replace). The proxy never reads it.
 - `permissions.allow` lists read-only git (also as `git -C <dir> ...`),
   `git add`/`commit`, pushes to `iterate/*`, `git branch -d`, `git worktree`,
   `gh pr` view/checks/create/edit, `gh pr merge` only with `--auto` or
-  `--match-head-commit`, test and build commands, and `Edit`/`Write` inside
-  the working directory (`./**`). The file rules matter for unattended runs:
+  `--match-head-commit` (the latter merges immediately), test and build commands, and `Edit` (which also
+  covers writes) inside the working directory (`./**`). The file rules matter for unattended runs:
   `dontAsk` does not auto-allow edits the way `acceptEdits` does. Under
   `acceptEdits`, `rm`/`mv`/`cp` inside the working directory are
   auto-approved, hence the `rm` ask rules.
@@ -104,7 +104,10 @@ replace). The proxy never reads it.
   become hard denials, so nothing hangs waiting for input.
 - Project-specific commands (for example your own scripts) go into your
   `~/.claude/settings.json` `permissions.allow`; it merges with this file.
-- Every rule exists twice, as `Bash(...)` and `PowerShell(...)`.
+- Rules exist as `Bash(...)` and `PowerShell(...)`. PowerShell rules match
+  case-insensitively, so rules that depend on letter case (`git -c`,
+  `git switch -C`, `git branch -d`, `git checkout -b`) exist for Bash only;
+  in PowerShell they would flip (`git -c *` would catch every `git -C`).
 - Limits: a PowerShell command with `$()` subexpressions always prompts, and
   rules are not a security boundary: a wrapper such as `uv run python -c`
   or an env-var prefix can run a command no rule names, so the ask list
