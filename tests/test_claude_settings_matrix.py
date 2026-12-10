@@ -81,15 +81,22 @@ CASES = [
     ("git worktree remove -f x", "ask"),
     ("git worktree remove x", "allow"),
     ("git -C /repo push origin --tags", "ask"),
+    ("git worktree remove .worktrees/add-feature", "allow"),
+    ("git worktree remove .worktrees/campaign-x--f1", "allow"),
+    ("git worktree add -B main ../wt origin/x", "ask"),
+    ("git -C /repo checkout -b iterate/x main", "allow"),
 ]
 
 # PowerShell matches case-insensitively: the Bash-only rules must not exist there,
 # and ordinary git -C use must not hit the `git -c` ask rule.
 PS_CASES = [
-    ("git -C /repo status --short", "allow"),
-    ("git -C /repo add -A", "allow"),
+    ("git -c core.hooksPath=/dev/null commit -m x", "none"),
+    ("git -c core.sshCommand=evil push", "none"),
+    ("git switch -C main origin/iterate/x", "none"),
+    ("git status --short", "allow"),
+    ("git add -A", "allow"),
     ("git branch -D x", "none"),
-    ("git switch -c iterate/x", "allow"),
+    ("git switch -c iterate/x", "none"),
     ("git push origin iterate/x +main", "ask"),
     ("git push --force origin x", "ask"),
 ]

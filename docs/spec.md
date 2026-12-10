@@ -85,7 +85,7 @@ replace). The proxy never reads it.
 - `permissions.defaultMode` is `acceptEdits`, so the auto-mode classifier is
   not used.
 - `permissions.allow` lists read-only git (also as `git -C <dir> ...`),
-  `git add`/`commit`, pushes to `iterate/*`, `git branch -d`, `git worktree`,
+  `git add`/`commit`, pushes to `iterate/*`, `git branch -d`, `git worktree` add/list/remove/prune,
   `gh pr` view/checks/create/edit, `gh pr merge` only with `--auto` or
   `--match-head-commit` (the latter merges immediately), test and build commands, and `Edit` (which also
   covers writes) inside the working directory (`./**`). The file rules matter for unattended runs:
@@ -94,7 +94,8 @@ replace). The proxy never reads it.
   auto-approved, hence the `rm` ask rules.
 - `permissions.ask` lists force-push, pushes to `main`/`master` including
   refspecs (`x:main`, `x:refs/...`), `gh pr merge --admin`, `git reset
-  --hard`, `git clean`, `git switch -f`, `git worktree remove --force`,
+  --hard`, `git clean`, `git switch -f`/`--force`, `git worktree remove -f`/`--force`,
+  `git worktree add -B`,
   `git -c` (runs a program via config), recursive deletes and `wsl
   --shutdown`. Ask wins over allow when both match. A rule such as `git push *:*` did
   not match in a live check; `*:main*` style rules do.
@@ -105,9 +106,12 @@ replace). The proxy never reads it.
 - Project-specific commands (for example your own scripts) go into your
   `~/.claude/settings.json` `permissions.allow`; it merges with this file.
 - Rules exist as `Bash(...)` and `PowerShell(...)`. PowerShell rules match
-  case-insensitively, so rules that depend on letter case (`git -c`,
-  `git switch -C`, `git branch -d`, `git checkout -b`) exist for Bash only;
-  in PowerShell they would flip (`git -c *` would catch every `git -C`).
+  case-insensitively, so some rules exist for Bash only: those that depend on
+  letter case (`git -c`, `git switch -C`, `git branch -d`, `git checkout -b`),
+  `git switch *`, and every `git -C <dir> ...` allow rule (each would also
+  free `git -c <program> ...`). In PowerShell, plain `git` in the working
+  directory is allowed; `git -C`, `git switch` and `git checkout -b` are not
+  (denied under `dontAsk`). Use the Bash tool for those.
 - Limits: a PowerShell command with `$()` subexpressions always prompts, and
   rules are not a security boundary: a wrapper such as `uv run python -c`
   or an env-var prefix can run a command no rule names, so the ask list
