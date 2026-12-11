@@ -27,6 +27,7 @@ from .refresh import DEFAULT_REFRESH_INTERVAL_SECONDS, start_background_refresh
 
 logger = logging.getLogger("codextender")
 
+BIND_HOST = "127.0.0.1"
 DEFAULT_PORT = 4000
 
 
@@ -128,11 +129,11 @@ def main(argv: list[str] | None = None) -> int:
         config_path.write_text(config_yaml, encoding="utf-8")
 
         aliases = ", ".join(alias for alias, _ in model_pairs)
-        logger.info("Starting proxy on http://127.0.0.1:%d (model aliases: %s)", args.port, aliases)
+        local_url = f"http://{BIND_HOST}:{args.port}"
+        logger.info("Starting proxy on %s (model aliases: %s)", local_url, aliases)
         logger.info(
-            "Point Claude Code at it with: ANTHROPIC_BASE_URL=http://127.0.0.1:%d "
-            "ANTHROPIC_AUTH_TOKEN=<see README>",
-            args.port,
+            "Point Claude Code at it with: ANTHROPIC_BASE_URL=%s ANTHROPIC_AUTH_TOKEN=<see README>",
+            local_url,
         )
         logger.info(
             "Set ANTHROPIC_MODEL and ANTHROPIC_DEFAULT_{OPUS,SONNET,HAIKU}_MODEL "
@@ -161,8 +162,9 @@ def main(argv: list[str] | None = None) -> int:
         # actually gets used when the proxy app is constructed.
         from litellm.proxy.proxy_cli import run_server
 
+        # Explicitly override LiteLLM's HOST environment variable and wildcard default.
         run_server.main(
-            args=["--config", str(config_path), "--port", str(args.port)],
+            args=["--config", str(config_path), "--host", BIND_HOST, "--port", str(args.port)],
             standalone_mode=False,
         )
 

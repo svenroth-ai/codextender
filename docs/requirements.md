@@ -2,24 +2,14 @@
 
 ## What this is
 
-codextender lets you use an existing Codex subscription (ChatGPT Plus/Pro's
-Codex access) as the model behind Claude Code, instead of paying separately
-for Anthropic API usage. It runs as a small local proxy — built on top of
-LiteLLM — that speaks the same API Claude Code already expects on one side,
-and Codex's own API on the other, so Claude Code works normally once it's
-pointed at `127.0.0.1` instead of Anthropic. The goal is simple: reuse a
-subscription you already have, with no separate login, billing relationship,
-or change to how Claude Code is used day to day.
+codextender lets you use an existing Codex subscription (ChatGPT Plus/Pro's Codex access) as the model behind Claude Code. It runs as a small local proxy built on top of LiteLLM that speaks the same API Claude Code already expects on one side, and Codex's own API on the other. So Claude Code works normally once it's pointed at `127.0.0.1` instead of Anthropic. The goal is simple: reuse a subscription you already have, with no separate login, billing relationship, or change to how Claude Code is used day to day.
 
 For the exact CLI flags, environment variables, and HTTP contract this
 implies, see `docs/spec.md`.
 
 ---
 
-Lightweight requirements list (FR/AC format, scaled down for a
-single-maintainer tool). Each requirement has an ID, a one-line
-statement, and acceptance criteria that describe observable behavior, not
-implementation.
+Lightweight requirements list (FR/AC format). Each requirement has an ID, a one-line statement, and acceptance criteria that describe observable behavior, not implementation.
 
 | ID | Title |
 |----|-------|
@@ -36,21 +26,24 @@ implementation.
 | [FR-11](#fr-11-npx-distribution) | npx distribution |
 | [FR-12](#fr-12-liveness-and-model-discovery-for-external-tooling) | Liveness + model discovery for external tooling |
 | [FR-13](#fr-13-stable-prompt-cache-key-per-conversation) | Stable prompt-cache key per conversation |
+| [FR-14](#fr-14-web-search-through-codex) | Web search through Codex |
 
 ---
 
 ## FR-01: Anthropic-to-Codex translation
 
-Claude Code needs to work exactly as if it were talking to Anthropic —
-nothing about how it's configured or used should change. codextender
-presents that same interface locally and transparently translates every
-request and response to and from Codex's backend behind the scenes.
+Claude Code should be usable with an existing Codex subscription after
+pointing it at the proxy. Codextender translates supported Messages API
+requests and responses to and from Codex's backend. It does not guarantee
+parity with every Anthropic API feature.
 
 **Acceptance criteria**
 - Given `ANTHROPIC_BASE_URL` points at a running codextender instance, a
   normal Claude Code turn (text only, no tools) completes successfully.
-- The public `api.openai.com/v1` host is never used — only
-  `chatgpt.com/backend-api/codex/responses`.
+- A Messages API request with a server-side web search tool can complete a
+  search on the Codex endpoint and return an answer with source links.
+- Requests to Codex use `chatgpt.com/backend-api/codex/responses`, not
+  `api.openai.com/v1`.
 
 ## FR-02: Reuse Codex CLI credentials
 
@@ -70,8 +63,8 @@ Claude Code needs to know when a turn ended because it should keep working
 done, so multi-step tasks complete correctly instead of stopping early.
 
 **Acceptance criteria**
-- After a tool call, the response Claude Code receives carries
-  `stop_reason: tool_use`, not `end_turn`.
+- After a function call that Claude Code needs to execute, the response
+  carries `stop_reason: tool_use`, not `end_turn`.
 - A turn with no tool call is unaffected (`stop_reason` unchanged).
 
 ## FR-04: Fold system prompt into `instructions`
@@ -118,9 +111,9 @@ compacts and summarizes conversations far earlier than necessary, losing
 context the model could actually still use.
 
 **Acceptance criteria**
-- `GET /v1/models` reports `max_input_tokens`/`max_output_tokens` matching
-  the real Codex model window, not LiteLLM's own cost-map guess for an
-  unrecognized model slug.
+- `GET /v1/models` reports the configured `max_input_tokens` and
+  `max_output_tokens` for each deployment rather than inferring them
+  from the upstream model slug.
 - The declared numbers are a named constant in one place (`config.py`), not
   duplicated elsewhere in this repo.
 
@@ -212,11 +205,15 @@ Other tools that want to use this proxy — for example an internal launcher
 models it currently offers, without having to talk to Codex directly.
 
 **Acceptance criteria**
+- The proxy accepts connections only on `127.0.0.1`, even if the process
+  inherits a different `HOST` value.
 - `GET /health/liveliness` requires no auth and returns 200 when the proxy
   is up.
-- `GET /v1/models` (with the master-key bearer token) returns the standard
-  OpenAI list shape, one entry per currently-exposed alias, including
-  `max_input_tokens`/`max_output_tokens` (see FR-06).
+- `GET /v1/models` returns the standard OpenAI list shape with the
+  master-key bearer token and HTTP 401 without it. The list contains each
+  session alias and, when enabled, the classifier deployment. Each entry
+  includes `max_input_tokens` and `max_output_tokens` (see FR-06).
+
 ## FR-13: Stable prompt-cache key per conversation
 
 Long Claude Code sessions resend a large, mostly unchanged prompt on every
@@ -230,5 +227,20 @@ conversation are routed together, which it does by a `session_id` header.
 - A request without a session id is sent unchanged, without a key, and does
   not fail.
 - `store: false`, `stream: true` and the deployment's own headers are kept.
-</content>
-</invoke>
+
+## FR-14: Web search through Codex
+
+When WebSearch is permitted in Claude Code, a session backed by Codex can
+search the web and use the results in its answer without configuring a
+separate search provider.
+
+**Acceptance criteria**
+- A Claude Code session can invoke WebSearch through codextender and return
+  an answer with source links from a completed Codex search.
+- A `/v1/messages` request with the server-side web search tool works for
+  both streaming and non-streaming callers.
+- WebSearch uses the existing Codex subscription. No separate search API
+  key or endpoint is required.
+
+**Limitation:** The proxy does not forward the caller's `max_uses` limit to
+Codex. See [the Messages API spec](spec.md#post-v1messages--anthropic-messages-api).

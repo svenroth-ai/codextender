@@ -18,8 +18,10 @@ What you get:
 - **One proxy, several Codex models.** Map `opus`, `sonnet` and `haiku` to
   different models, for example `opus` subagents on `astra` and everything
   else on `sol`. Switch per session, no restart (see [Usage](#usage)).
-- **Auto mode works.** Claude Code's non-streaming auto-mode classifier
-  request is served instead of rejected.
+- **Auto mode works.** The proxy returns tool-permission verdicts from its
+  Codex classifier (see [Auto mode](#auto-mode-with-the-proxys-classifier)).
+- **Web search uses Codex.** Search runs on the same endpoint, with no
+  separate search service or API key (see [Limitations](#limitations)).
 - **Stays logged in.** OAuth tokens refresh on a background timer, including
   after the machine wakes from suspend, not only when a request needs a
   fresh token.
@@ -28,8 +30,8 @@ What you get:
   conversation sends a stable hashed `session_id`, which Codex needs to
   reuse its cache. Without it, long sessions re-read most of the prompt on
   every call.
-- **Long sessions.** The real 1'050'000-token context window is reported to
-  Claude Code, so it doesn't compact early.
+- **Long sessions.** The proxy advertises a 1'050'000-token input window.
+  Set the client-side limit in [Usage](#usage) to avoid early compaction.
 
 Other local proxies solve the same problem; this isn't the only way to do
 it.
@@ -75,9 +77,8 @@ non-obvious blockers, found by testing directly against the live endpoint:
   `chatgpt.com/backend-api/codex/responses` instead.
 - **The endpoint has undocumented required fields.** It 400s unless
   `stream: true` and `store: false` are both set explicitly, and it 400s
-  *again* if you send `max_output_tokens`/`max_tokens`/`user` at all
-  (LiteLLM's `drop_params: true` alone isn't enough; you need
-  `additional_drop_params: [max_output_tokens, max_tokens, user]`).
+  if unsupported fields are sent. The proxy explicitly drops them; see
+  the [config spec](docs/spec.md#config-shape-configrender_config_yaml-internal).
 - **System prompts break the request outright.** Claude Code always requests
   prompt caching, which makes LiteLLM insert a `role: "developer"` item into
   the Responses API `input` array for the system prompt instead of using the
@@ -117,14 +118,16 @@ non-obvious blockers, found by testing directly against the live endpoint:
 
 The patches all work the same way: call LiteLLM's real code unmodified, then
 correct the one thing that's wrong at a public method boundary, not a fork
-of LiteLLM's internals. See `src/codextender/patch.py` for the full writeup
-of all four (stop reason, system prompt role, non-streaming callers, cache
-key).
+of LiteLLM's internals. See [architecture](docs/architecture.md#request-flow-a-normal-claude-code-turn)
+for the request path.
 
 ## Install
 
 Both options need an already-authenticated Codex CLI (`codex login` done at
 least once) so `~/.codex/auth.json` exists.
+
+The proxy listens only on `127.0.0.1`. To change the local URL, pass
+`--port` and set Claude Code's `ANTHROPIC_BASE_URL` to the matching URL.
 
 **With npx** (needs Node 20.12+ and Python 3.11+; no manual install):
 
@@ -194,10 +197,9 @@ With the [autostart](#autostart-windows) proxy, reinstall it with both
 models first: `.\scripts\install-windows-autostart.ps1 -ModelArgs
 "gpt-6.2-sol:sol","gpt-6.2-astra:astra"`, then `.\scripts\start-codextender.ps1`.
 
-Two more vars are recommended: `CLAUDE_CODE_MAX_CONTEXT_TOKENS` (the window
-the proxy reports via `GET /v1/models`, so Claude Code doesn't compact
-early). Leave `CLAUDE_CODE_AUTO_MODE_SERVER` unset: with the proxy's own
-auto mode classifier (below) Claude Code gets its verdicts from the proxy.
+Set `CLAUDE_CODE_MAX_CONTEXT_TOKENS` from `GET /v1/models` to match the
+proxy's declared input window. Leave `CLAUDE_CODE_AUTO_MODE_SERVER` unset
+for the proxy's own auto mode classifier (below).
 
 The last two vars (`CODEXTENDER_ACTIVE`/`CODEXTENDER_MODEL`) aren't read by
 codextender itself; they're a marker for anything downstream that needs to
@@ -217,12 +219,11 @@ list what models it's currently serving, without invoking `codex` itself:
 
 - `GET /health/liveliness`: no auth needed, returns a plain `"I'm alive!"`
   200. Use this to check the proxy is up before pointing something at it.
-- `GET /v1/models`: **needs** `Authorization: Bearer sk-codextender-local`
-  (the same value you pass as `ANTHROPIC_AUTH_TOKEN` above); without it,
-  LiteLLM returns a `500` here, not a clean `401`. Easy to misdiagnose as
-  "the proxy is broken" if you forget the header. With the header, returns
-  the standard OpenAI list shape, `id` being the alias:
-  `{"data":[{"id":"sol","object":"model",...}],"object":"list"}`.
+- `GET /v1/models`: requires `Authorization: Bearer sk-codextender-local`
+  (the same value as `ANTHROPIC_AUTH_TOKEN` above). It lists the configured
+  aliases and their declared context limits. If the server-side classifier
+  is enabled, the list also includes `codextender-classifier`, which is not
+  a session alias.
 
 ### Auto mode with the proxy's classifier
 
@@ -252,7 +253,8 @@ Claude Code with every request.
 .\scripts\install-windows-autostart.ps1
 ```
 
-Installs a Startup-folder shortcut (a hidden VBS wrapper, no console window)
+Requires an editable source install in the repository's `.venv`. The script
+installs a Startup-folder shortcut (a hidden VBS wrapper, no console window)
 that starts the proxy at logon. Logs to
 `%LOCALAPPDATA%\codextender\logs\codextender.log`. Pass `-ModelArgs`/`-Port`
 to change what it exposes; see the script's own comment header
@@ -282,13 +284,13 @@ Stops any already-running instance, starts a fresh one in the background (no
 lingering console; same launcher the autostart entry uses), polls
 `/health/liveliness`, and closes its own window after 4s once confirmed up.
 Requires `install-windows-autostart.ps1` to have been run at least once,
-since it reuses that script's generated launcher rather than duplicating
-the port/model flags in a second place. Use this after pulling/editing
-source: being an editable install (`pip install -e .`), a restart alone
-picks up the change, no rebuild needed.
+since it reuses the generated launcher. For a custom port, pass the same
+`-Port` to the restart script so it polls the correct URL. For an editable
+install, a restart picks up source changes without a rebuild.
 
 ## Limitations
 
+- The proxy does not forward the web search limit `max_uses` to Codex.
 - Token refresh is timer-based, not reactive. An externally invalidated or
   unexpectedly short-lived token is caught within the next refresh
   interval, not on the first failed request.

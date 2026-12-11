@@ -116,7 +116,8 @@ def render_config_yaml(
                 # on ("Stream must be set to true"). See module docstring.
                 "extra_body": {"store": False} if via_responses else {"store": False, "stream": True},
                 "drop_params": True,
-                "additional_drop_params": ["max_output_tokens", "max_tokens", "user"],
+                # Codex rejects max_tool_calls, which LiteLLM derives from web search's max_uses.
+                "additional_drop_params": ["max_output_tokens", "max_tokens", "user", "max_tool_calls"],
             },
             "model_info": {
                 "max_input_tokens": MODEL_MAX_INPUT_TOKENS,
