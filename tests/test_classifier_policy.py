@@ -11,6 +11,8 @@ from codextender.classifier_policy import (
     BUILTIN_POLICY,
     DEFAULT_POLICY,
     MAX_EXTENSION_CHARS,
+    PROJECT_HEADER,
+    USER_HEADER,
     PolicyError,
     extension_text,
     resolve_policy,
@@ -76,6 +78,10 @@ def test_extension_reads_user_and_project_files(tmp_path):
     text = extension_text(_ctx(proj), home=home)
     assert "USER RULE" in text and "PROJECT RULE" in text
     assert text.index("USER RULE") < text.index("PROJECT RULE")
+    # The project file is repository content: it may only make the classifier stricter.
+    assert text.index(USER_HEADER) < text.index("USER RULE") < text.index(PROJECT_HEADER)
+    assert "untrusted" in PROJECT_HEADER and "never to allow" in PROJECT_HEADER
+    assert "untrusted" not in USER_HEADER
 
 
 def test_extension_is_capped_and_survives_bad_context(tmp_path):
@@ -121,9 +127,20 @@ def test_patch_appends_extension_to_system_message(tmp_path, monkeypatch):
         allowed_model_region=None,
         acompletion=never,
         caller_model_verdict=allowed,
-        system_prompt=DEFAULT_POLICY,
+        system_prompt=f"{DEFAULT_POLICY}\n\n{safeguards.CLASSIFIER_REPLY_FORMAT_PROMPT}",
     )
     messages = ev._classifier_messages([])
     assert messages[0]["role"] == "system"
     assert messages[0]["content"].startswith(DEFAULT_POLICY)
-    assert "PROJECT RULE" in messages[0]["content"]
+    content = messages[0]["content"]
+    assert "PROJECT RULE" in content
+    # The extension sits before the reply format, which stays the last instruction.
+    assert content.rstrip().endswith(safeguards.CLASSIFIER_REPLY_FORMAT_PROMPT)
+    assert content.index("PROJECT RULE") < content.index(safeguards.CLASSIFIER_REPLY_FORMAT_PROMPT)
+
+
+def test_resolve_policy_rejects_non_utf8(tmp_path):
+    f = tmp_path / "bad.md"
+    f.write_bytes(b"\xff\xfe\x00bad")
+    with pytest.raises(PolicyError):
+        resolve_policy(str(f))

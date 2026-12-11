@@ -11,9 +11,9 @@ uses [Semantic Versioning](https://semver.org/).
 - `--classifier-policy <file|default>`: the policy text of the auto mode
   classifier. The default is LiteLLM's built-in policy plus one generic
   paragraph (installed tools under the home configuration directories are
-  routine, writing to them is not). `~/.codextender/classifier-policy.md` and
-  `<project>/.codextender/classifier-policy.md` are appended on every tool
-  call.
+  routine, writing to them is not). `~/.codextender/classifier-policy.md`
+  (trusted, may allow more) and `<project>/.codextender/classifier-policy.md`
+  (untrusted, may only flag more) are added on every tool call.
 
 ### Changed
 

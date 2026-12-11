@@ -377,7 +377,15 @@ def _patch_classifier_policy_extensions() -> bool:
         messages = list(original(self, *args, **kwargs))
         extra = extension_text(self.classifier_context)
         if extra and messages and messages[0].get("role") == "system":
-            messages[0] = {**messages[0], "content": f"{messages[0]['content']}\n\n{extra}"}
+            # Before the reply format, which has to stay the last instruction.
+            reply_format = mod.CLASSIFIER_REPLY_FORMAT_PROMPT
+            content = messages[0]["content"]
+            head, sep, tail = content.rpartition(reply_format)
+            if sep:
+                content = f"{head.rstrip()}\n\n{extra}\n\n{sep}{tail}"
+            else:
+                content = f"{content}\n\n{extra}"
+            messages[0] = {**messages[0], "content": content}
         return tuple(messages)
 
     cls._classifier_messages = patched_classifier_messages

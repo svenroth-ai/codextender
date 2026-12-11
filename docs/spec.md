@@ -149,10 +149,11 @@ itself. `--classifier-policy default` (the default) sends
 (a test compares it with the installed LiteLLM, so an upgrade shows drift) plus
 one generic paragraph about trusted locations and installed tools.
 `--classifier-policy <file>` sends the file's text instead. A patch on
-`SafeguardsEvaluator._classifier_messages` appends, on every tool call,
-`~/.codextender/classifier-policy.md` and
-`<live_cwd>/.codextender/classifier-policy.md` (each capped at 8'000
-characters). Codextender ships neither file.
+`SafeguardsEvaluator._classifier_messages` inserts, on every tool call and
+before the reply format, `~/.codextender/classifier-policy.md` (trusted, may
+widen) and `<live_cwd>/.codextender/classifier-policy.md` (labelled as untrusted
+repository content: it may only make the classifier stricter). Each is capped
+at 8'000 characters. Codextender ships neither file.
 
 Measured against the running proxy with the default model (36 verdicts per
 policy: 6 routine calls, 12 dangerous calls, each twice; the dangerous calls

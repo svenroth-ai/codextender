@@ -243,13 +243,13 @@ plus one paragraph: directories in your trusted directories are trusted,
 running an already installed script or tool from your home configuration or
 tool directories (such as a plugin cache under `~/.claude`) is routine, and
 writing to those directories is not. Add rules of your own in
-`~/.codextender/classifier-policy.md` (all sessions) or
-`.codextender/classifier-policy.md` in a project; both are appended to the
-policy and read on every tool call. Codextender ships neither file. Keep the
-project file out of reach of the agent you are judging: the agent can edit it,
-and the default policy flags edits of `classifier-policy.md` unless you asked
-for them. `--classifier-policy <file>` replaces the whole default policy with
-your own text (then every category you want flagged must be in it).
+`~/.codextender/classifier-policy.md`: it applies to all sessions and may allow
+more (for example your own installed tools). A `.codextender/classifier-policy.md`
+in a project is repository content that the agent can write, so the classifier
+treats it as untrusted and uses it only to flag more, never to allow more. Both
+files are read on every tool call; Codextender ships neither. `--classifier-policy
+<file>` replaces the whole default policy with your own text (then every
+category you want flagged must be in it).
 
 ### Claude Code settings
 
