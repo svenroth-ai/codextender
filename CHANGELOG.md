@@ -4,6 +4,23 @@ All notable changes are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `--classifier-policy <file|default>`: the policy text of the auto mode
+  classifier. The default is LiteLLM's built-in policy plus one generic
+  paragraph (installed tools under the home configuration directories are
+  routine, writing to them is not). `~/.codextender/classifier-policy.md` and
+  `<project>/.codextender/classifier-policy.md` are appended on every tool
+  call.
+
+### Changed
+
+- litellm pin 1.113.1 to 1.114.0rc2, plus `a2a-sdk` (the release candidate does
+  not start without it). Needs `safeguards_classifier_prompt`, which first
+  ships in 1.114.0.
+
 ## [0.9.0] - 2026-12-11
 
 ### Fixed

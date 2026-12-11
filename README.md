@@ -231,13 +231,25 @@ Codextender replaces it with LiteLLM's server-side classifier: the proxy
 asks a Codex model to judge every tool call and returns the verdict to Claude
 Code, which then shows `Auto mode server: Enabled`. The default judge is
 `codex-auto-review`; change it with `--classifier-model <codex slug>` or turn
-it off with `--classifier-model off`. It needs LiteLLM 1.107.0 or newer (the
-pin is 1.113.1). Each tool turn costs one extra Codex call of about 600 input
+it off with `--classifier-model off`. It needs LiteLLM 1.114.0 or newer. Each tool turn costs one extra Codex call of about 600 input
 and 60 to 80 output tokens for a short conversation (up to roughly 6'000 input
 tokens for a long one) and about 2 s of latency. When the judge is unavailable
 (checked with a model the account does not have), Claude Code blocks
 commands such as `git` calls and still runs read-only ones such as `ls`. Details:
 [docs/spec.md](docs/spec.md).
+
+The classifier follows a policy text. The default is LiteLLM's built-in policy
+plus one paragraph: directories in your trusted directories are trusted,
+running an already installed script or tool from your home configuration or
+tool directories (such as a plugin cache under `~/.claude`) is routine, and
+writing to those directories is not. Add rules of your own in
+`~/.codextender/classifier-policy.md` (all sessions) or
+`.codextender/classifier-policy.md` in a project; both are appended to the
+policy and read on every tool call. Codextender ships neither file. Keep the
+project file out of reach of the agent you are judging: the agent can edit it,
+and the default policy flags edits of `classifier-policy.md` unless you asked
+for them. `--classifier-policy <file>` replaces the whole default policy with
+your own text (then every category you want flagged must be in it).
 
 ### Claude Code settings
 

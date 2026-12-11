@@ -18,6 +18,7 @@ from pathlib import Path
 
 from . import patch
 from .auth import CodexAuthError, load_credentials, resolve_codex_binary
+from .classifier_policy import PolicyError, resolve_policy
 from .config import (
     CODEX_RESPONSES_API_BASE,
     DEFAULT_CLASSIFIER_MODEL,
@@ -100,7 +101,22 @@ def main(argv: list[str] | None = None) -> int:
         "slug your account offers). Pass 'off' to disable the server-side "
         f"classifier. Default: {DEFAULT_CLASSIFIER_MODEL}.",
     )
+    parser.add_argument(
+        "--classifier-policy",
+        metavar="FILE|default",
+        default="default",
+        help="Policy text for the classifier. 'default' is LiteLLM's built-in "
+        "policy plus one generic paragraph; a file replaces it completely "
+        "(keep every category you want flagged). ~/.codextender/"
+        "classifier-policy.md and <project>/.codextender/classifier-policy.md "
+        "are appended in either case.",
+    )
     args = parser.parse_args(argv)
+
+    try:
+        classifier_policy = resolve_policy(args.classifier_policy)
+    except PolicyError as exc:
+        parser.error(str(exc))
 
     model_pairs = _parse_model_args(args.models or ["gpt-6.2-sol:sol"])
 
@@ -121,6 +137,7 @@ def main(argv: list[str] | None = None) -> int:
         access_token=creds.access_token,
         account_id=creds.account_id,
         classifier_model=None if args.classifier_model == "off" else args.classifier_model,
+        classifier_policy=classifier_policy,
     )
 
     with tempfile.TemporaryDirectory(prefix="codextender-") as tmp_dir:

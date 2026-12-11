@@ -86,11 +86,14 @@ def render_config_yaml(
     access_token: str,
     account_id: str | None,
     classifier_model: str | None = None,
+    classifier_policy: str | None = None,
 ) -> str:
     """``models`` is a list of ``(alias, model_slug)`` pairs — one
     ``model_list`` entry each, all sharing the same Codex credentials/quirks.
     ``classifier_model`` is a Codex model slug that judges every tool call for
     Claude Code's auto mode (None leaves the server-side classifier off).
+    ``classifier_policy`` is the policy text sent to it; it replaces LiteLLM's
+    built-in policy completely (LiteLLM 1.114.0 or newer).
     """
     extra_headers = {"originator": "codextender"}
     if account_id:
@@ -132,6 +135,8 @@ def render_config_yaml(
         # LiteLLM >= 1.107.0 judges every tool call with this deployment and
         # answers Claude Code's `safeguards` field server-side.
         general_settings["safeguards_classifier_model"] = CLASSIFIER_DEPLOYMENT
+        if classifier_policy:
+            general_settings["safeguards_classifier_prompt"] = classifier_policy
 
     config = {
         "model_list": model_list,

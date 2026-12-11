@@ -1,4 +1,5 @@
-"""Fix five Codex-dialect gaps in LiteLLM's Anthropic<->Responses translation.
+"""Fix the Codex-dialect gaps in LiteLLM's Anthropic<->Responses translation
+and add the classifier policy hook.
 
 All verified live against the real chatgpt.com/backend-api/codex endpoint
 (gpt-6-sol, 2026-09-22 for the first two, 2026-09-26 for the third):
@@ -56,6 +57,12 @@ All verified live against the real chatgpt.com/backend-api/codex endpoint
    Responses API; its system prompt hits the same "System messages are not
    allowed" 400 as gap 2, on the chat bridge instead of the Anthropic adapter.
 
+6. Stop sequences (see _patch_stop_sequences_route): a request with
+   `stop_sequences` is routed to chat completions, which Codex answers with
+   404.
+7. Classifier policy (see _patch_classifier_policy_extensions): appends the
+   user's and the project's `classifier-policy.md` to the classifier's policy.
+
 None of the first three is a LiteLLM bug -- all are correct per the documented
 Responses API contract that non-Codex providers actually implement. They're
 Codex-specific gaps in its own dialect.
@@ -95,6 +102,7 @@ def apply() -> bool:
         and _patch_force_streaming()
         and _patch_chat_bridge_system_role()
         and _patch_stop_sequences_route()
+        and _patch_classifier_policy_extensions()
     )
 
 
@@ -325,6 +333,56 @@ def _patch_chat_bridge_system_role() -> bool:
     cls.transform_request = patched_transform_request
     setattr(cls, patched_attr, True)
     logger.info("codextender: applied system-role and stream patch to LiteLLMResponsesTransformationHandler")
+    return True
+
+
+def _patch_classifier_policy_extensions() -> bool:
+    """Monkeypatch LiteLLM's classifier request builder.
+
+    LiteLLM sends one policy text, proxy-wide, from general_settings. The
+    user's own policy additions (``~/.codextender/classifier-policy.md``) and
+    the session project's (``<live_cwd>/.codextender/classifier-policy.md``)
+    differ per session, so they cannot live in the config.
+
+    Patch strategy: call SafeguardsEvaluator._classifier_messages() unmodified,
+    then append the extension text to the system message it returned.
+    """
+    try:
+        from litellm.llms.anthropic.messages import safeguards as mod
+    except ImportError:
+        logger.error(
+            "codextender: could not import LiteLLM's safeguards module. "
+            "Is litellm>=1.114.0 installed?"
+        )
+        return False
+
+    cls = getattr(mod, "SafeguardsEvaluator", None)
+    if cls is None or not hasattr(cls, "_classifier_messages"):
+        logger.error(
+            "codextender: LiteLLM no longer exposes SafeguardsEvaluator._classifier_messages. "
+            "This patch needs updating for your installed litellm version."
+        )
+        return False
+
+    patched_attr = _PATCHED_ATTR + "_policy_extensions"
+    if getattr(cls, patched_attr, False):
+        return True
+
+    original = cls._classifier_messages
+
+    @functools.wraps(original)
+    def patched_classifier_messages(self, *args, **kwargs):
+        from .classifier_policy import extension_text
+
+        messages = list(original(self, *args, **kwargs))
+        extra = extension_text(self.classifier_context)
+        if extra and messages and messages[0].get("role") == "system":
+            messages[0] = {**messages[0], "content": f"{messages[0]['content']}\n\n{extra}"}
+        return tuple(messages)
+
+    cls._classifier_messages = patched_classifier_messages
+    setattr(cls, patched_attr, True)
+    logger.info("codextender: applied policy extension patch to SafeguardsEvaluator")
     return True
 
 
