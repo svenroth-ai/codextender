@@ -4,6 +4,15 @@ All notable changes are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Removed
+
+- The permission hook engine (`python -m codextender.hook`), the bundled
+  `claude-settings.json`, `--print-settings-path` (released in 0.7.0) and
+  `--hook-summary`. Codextender ships no Claude Code settings; sessions use
+  the user's own settings, which Claude Code passes to the proxy's classifier.
+
 ## [0.8.0] - 2026-12-11
 
 ### Added

@@ -72,60 +72,14 @@ below.
 | `--model SLUG[:ALIAS]` | `gpt-6.2-sol:sol` | Repeatable. Codex model slug to expose, optionally aliased. No catalog is maintained — pass whatever slug your account currently has. |
 | `--no-token-refresh` | off | Disables the background OAuth refresh thread. |
 | `--token-refresh-interval SECONDS` | `1200` (20 min) | Interval the refresh loop targets; mainly for testing. |
-| `--hook-summary` | off | Print the permission hook's deny and unknown log of the last 7 days and exit. |
-| `--print-settings-path` | off | Write the bundled Claude Code settings file to `~/.codextender/claude-settings.json` (hook command filled in), print its path and exit. |
 | `--no-upgrade` (npm wrapper only) | off | Skip the `pip install --upgrade` freshness check on a run where the venv is already installed. |
 
-### Claude Code settings file
+### Claude Code settings
 
-`src/codextender/claude-settings.json` is a template shipped with the package.
-`codextender --print-settings-path` renders it (the `{{PYTHON}}` placeholder in
-the hook command becomes the interpreter running codextender) to
-`~/.codextender/claude-settings.json` and prints that path. `claude --settings
-<path>` loads it on top of `~/.claude/settings.json` (it merges, it does not
-replace). The proxy never reads it.
-
-- `permissions.defaultMode` is `acceptEdits`, so the auto-mode classifier is
-  not used. Launchers pass `--permission-mode dontAsk` for unattended runs; the
-  flag overrides the file.
-- `permissions.allow` is a small fixed set: `git status`/`diff`/`log` (Bash and
-  PowerShell), `Edit(./**)` (also covers `Write`), `Edit(//**/.worktrees/**)`
-  (campaign unit worktrees are siblings of the session directory; this form
-  matched in a live check where `//c/...`, `../**` and `--add-dir` did not
-  under `dontAsk`), `Agent` and `EnterWorktree`.
-- There are no `ask` rules. An `ask` rule beats a hook allow, and under
-  `dontAsk` it becomes a hard denial, so the hook owns every decision.
-- `hooks.PreToolUse` runs `python -m codextender.hook` for Bash, PowerShell,
-  Read, Edit, Write, MultiEdit and NotebookEdit. A hook `allow` lets a command
-  run under `dontAsk` that no rule names (checked live for Bash and PowerShell).
-
-#### Permission hook
-
-`src/codextender/hook/` is a control and a guardrail, not protection: it
-catches model mistakes and logs them. Tests, `make`, `package.json` scripts and
-git pre-commit hooks run agent-written code as the user anyway; real
-protection needs isolation (a separate track). Full text, policy format and
-limits: [hook-policy.md](hook-policy.md).
-
-- It parses each command (PowerShell with PowerShell's own parser, nothing
-  executed, about 0.3 s; Bash with a tokeniser) and judges every sub-command.
-  `;`, `&&`, `||`, `|`, redirections, `$( )` and `cd` are followed. Any deny
-  wins, then unknown, otherwise allow.
-- It decides by an allow list of exact command forms. Not on the list means
-  unknown: denied and logged. A short list of known-bad forms is denied with a
-  reason: merge and `--admin`, force and `+` pushes, pushes to `main`, `master`,
-  `refs/*` or a version tag, recursive deletes, publish commands, secret files,
-  writes to `.codextender/`, `.claude/settings*.json` and `.git/hooks`.
-- Scripts (`uv run x.py`, `python x.py`) run only below a trusted root that
-  lies outside the worktree (plugin cache, main checkout), listed in the
-  optional project policy `.codextender/policy.json`; a script inside the
-  worktree needs an exact entry in `worktree_scripts`. `uv run pytest` is
-  always on the list.
-- Every deny and unknown call is logged to `~/.codextender/hook-log.jsonl`
-  (fixed location). `codextender --hook-summary` prints the review.
-- Limits: the hook sees the command line only, and flags inside an allowed
-  form are checked against a short list of known-bad options, not against an
-  exhaustive list.
+Codextender ships no Claude Code settings. A session uses the user's own
+settings (`~/.claude/settings.json`, project settings). Checked: Claude Code
+sends the user's permission `rules`, `auto_mode` text and `trusted_directories`
+to the proxy's classifier (see "Auto mode classifier").
 
 ### Environment read by codextender itself
 
