@@ -239,6 +239,10 @@ separate search provider.
   an answer with source links from a completed Codex search.
 - A `/v1/messages` request with the server-side web search tool works for
   both streaming and non-streaming callers.
+- A source URL supplied only as a citation is included in the response
+  text for both streaming and non-streaming callers.
+- If Codex rejects an allowed or blocked domain filter, the request fails.
+  The proxy does not retry the search without the filter.
 - WebSearch uses the existing Codex subscription. No separate search API
   key or endpoint is required.
 

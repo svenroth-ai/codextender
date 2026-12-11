@@ -152,12 +152,16 @@ itself is always sent as a stream either way (see FR-05).
 [Web search (FR-14)](requirements.md#fr-14-web-search-through-codex) uses
 Codex's native `web_search` tool on the same Responses endpoint, with no
 separate search endpoint or API key. Both streaming and non-streaming
-callers can receive an answer with source links in the response text.
+callers receive source links in the response text. If Codex sends a URL
+only as a citation annotation, the proxy adds it to a `Sources` list
+without repeating URLs already present in the answer.
 
 The proxy replaces the unsupported `web_search_preview` that LiteLLM emits
 for unfiltered searches and leaves already translated `web_search` tools
 unchanged. It drops `max_tool_calls` (translated from `max_uses`) because
-Codex rejects it, so the requested search limit is not forwarded.
+Codex rejects it, so the requested search limit is not forwarded. If Codex
+rejects a domain filter, the proxy returns the error without retrying the
+search unfiltered.
 
 #### `GET /health/liveliness`
 

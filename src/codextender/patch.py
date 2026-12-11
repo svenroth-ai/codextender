@@ -75,7 +75,9 @@ from __future__ import annotations
 
 import functools
 import logging
-from collections.abc import Mapping
+from collections.abc import AsyncIterable, Mapping
+
+from .web_search import SearchSourceStream, has_domain_filter
 
 logger = logging.getLogger("codextender.patch")
 
@@ -201,7 +203,18 @@ def _patch_stop_reason() -> bool:
         _maybe_fix_stop_reason(self, chunk)
         return chunk
 
+    original_sse_wrapper = cls.async_anthropic_sse_wrapper
+
+    @functools.wraps(original_sse_wrapper)
+    def patched_sse_wrapper(self):
+        result = original_sse_wrapper(self)
+        upstream = self.responses_stream
+        if isinstance(upstream, AsyncIterable) and not isinstance(upstream, SearchSourceStream):
+            self.responses_stream = SearchSourceStream(upstream)
+        return result
+
     cls.__anext__ = patched_anext
+    cls.async_anthropic_sse_wrapper = patched_sse_wrapper
     setattr(cls, _PATCHED_ATTR, True)
     logger.info("codextender: applied stop_reason patch to AnthropicResponsesStreamWrapper")
     return True
@@ -441,6 +454,9 @@ def _patch_force_streaming() -> bool:
     @functools.wraps(original_async_handler)
     async def patched_async_handler(*args, stream: bool | None = False, **kwargs):
         _inject_cache_key(kwargs)
+        if has_domain_filter(kwargs.get("tools")):
+            # LiteLLM otherwise retries a rejected search without its domain filters.
+            kwargs["drop_params"] = False
         result = await original_async_handler(*args, stream=True, **kwargs)
         if stream:
             return result
