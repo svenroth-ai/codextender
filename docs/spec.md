@@ -7,23 +7,7 @@ See `docs/requirements.md` for *why* each piece exists, and
 
 ## Business Spec
 
-codextender exists to let you use an existing Codex subscription as the
-model behind Claude Code, without changing how Claude Code itself is used
-or paying for a second, separate API relationship. Under the hood it's a
-small local proxy, built on LiteLLM, that stands in for Anthropic's own
-API: Claude Code is pointed at `127.0.0.1` instead of `api.anthropic.com`,
-and every request and response is translated transparently in both
-directions. A normal turn — including one that calls tools like file edits
-or shell commands — carries on correctly instead of stopping early, because
-codextender corrects the specific places where Codex's own response format
-would otherwise confuse Claude Code (for example, signaling that a tool
-call is still in progress rather than that the turn has ended) and adapts
-requests that would otherwise fail outright, such as a session with prompt
-caching turned on, which is Claude Code's default. It also serves both
-streaming and non-streaming callers correctly — not every request Claude
-Code itself sends is streamed; its own auto-mode classifier request, for
-one, asks for a single, complete answer, and Codex is always talked to as
-a stream either way.
+codextender exists to let you use an existing Codex subscription as the model behind Claude Code, without changing how Claude Code itself is used. Under the hood it's a small local proxy, built on LiteLLM, that stands in for Anthropic's own API: Claude Code is pointed at `127.0.0.1` instead of `api.anthropic.com`, and every request and response is translated transparently in both directions. A normal turn — including one that calls tools like file edits or shell commands — carries on correctly instead of stopping early, because codextender corrects the specific places where Codex's own response format would otherwise confuse Claude Code (for example, signaling that a tool call is still in progress rather than that the turn has ended) and adapts requests that would otherwise fail outright, such as a session with prompt caching turned on, which is Claude Code's default. It also serves both streaming and non-streaming callers correctly — not every request Claude Code itself sends is streamed; its own auto-mode classifier request, for one, asks for a single, complete answer, and Codex is always talked to as a stream either way.
 
 There's no new account to create and nothing extra to pay for: codextender
 reuses the login the Codex CLI has already established on the machine, and
@@ -68,10 +52,11 @@ below.
 
 | Flag | Default | Meaning |
 |------|---------|---------|
-| `--port` | `4000` | Port the proxy listens on. |
+| `--port` | `4000` | Port the proxy listens on, at `127.0.0.1` only. |
 | `--model SLUG[:ALIAS]` | `gpt-6.2-sol:sol` | Repeatable. Codex model slug to expose, optionally aliased. No catalog is maintained — pass whatever slug your account currently has. |
 | `--no-token-refresh` | off | Disables the background OAuth refresh thread. |
 | `--token-refresh-interval SECONDS` | `1200` (20 min) | Interval the refresh loop targets; mainly for testing. |
+| `--classifier-model SLUG` | `codex-auto-review` | Codex model for server-side auto-mode verdicts. Use `off` to disable the proxy classifier. |
 | `--no-upgrade` (npm wrapper only) | off | Skip the `pip install --upgrade` freshness check on a run where the venv is already installed. |
 
 ### Claude Code settings
@@ -87,8 +72,9 @@ to the proxy's classifier (see "Auto mode classifier").
 |----------|---------|
 | `CODEX_HOME` | Overrides `~/.codex` as the location of `auth.json`. Optional. |
 
-codextender reads no other environment variables. `ANTHROPIC_*` variables
-below are what **Claude Code** reads — codextender never inspects them.
+Codextender binds only to `127.0.0.1`. `HOST` does not change the listener.
+`ANTHROPIC_BASE_URL` sets the address Claude Code calls, not the listener.
+Use the same port there as in `--port`.
 
 ### Environment a caller sets to use the proxy
 
@@ -105,8 +91,8 @@ claude
 ```
 
 - `ANTHROPIC_AUTH_TOKEN` must equal the proxy's master key
-  (`sk-codextender-local`, defined in `config.py::PROXY_MASTER_KEY` —
-  hardcoded, not per-install, since the proxy only ever binds `127.0.0.1`).
+  (`sk-codextender-local`, defined in `config.py::PROXY_MASTER_KEY`). The key
+  is public and not unique to an installation. It is only for local use.
 - `ANTHROPIC_MODEL` must be an alias currently exposed by the running proxy
   (see `--model` above).
 - `ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL` and
@@ -163,6 +149,20 @@ The whole point of the proxy. Accepts a standard Anthropic Messages request
 matching what the caller asked for — even though the request to Codex
 itself is always sent as a stream either way (see FR-05).
 
+[Web search (FR-14)](requirements.md#fr-14-web-search-through-codex) uses
+Codex's native `web_search` tool on the same Responses endpoint, with no
+separate search endpoint or API key. Both streaming and non-streaming
+callers receive source links in the response text. If Codex sends a URL
+only as a citation annotation, the proxy adds it to a `Sources` list
+without repeating URLs already present in the answer.
+
+The proxy replaces the unsupported `web_search_preview` that LiteLLM emits
+for unfiltered searches and leaves already translated `web_search` tools
+unchanged. It drops `max_tool_calls` (translated from `max_uses`) because
+Codex rejects it, so the requested search limit is not forwarded. If Codex
+rejects a domain filter, the proxy returns the error without retrying the
+search unfiltered.
+
 #### `GET /health/liveliness`
 
 No auth. Returns a plain `"I'm alive!"` 200. Use to confirm the proxy is up
@@ -170,9 +170,8 @@ before pointing anything at it.
 
 #### `GET /v1/models`
 
-Requires `Authorization: Bearer <master key>` — without it, LiteLLM returns
-a bare `500`, not a `401` (a LiteLLM quirk, not a codextender choice — easy
-to misdiagnose as "the proxy is broken").
+Requires `Authorization: Bearer <master key>`. A request without credentials
+returns HTTP 401.
 
 ```json
 {
@@ -188,9 +187,9 @@ to misdiagnose as "the proxy is broken").
 }
 ```
 
-`id` is the alias (not the raw Codex slug; defaults to the slug itself if
-`--model` was passed without one). One entry per `--model` passed at
-startup.
+`id` is the alias. It defaults to the Codex slug if `--model` has no
+alias suffix. The list includes the session deployments and the internal
+`codextender-classifier` deployment when the classifier is enabled.
 
 ### Config shape (`config.render_config_yaml`, internal)
 
@@ -208,7 +207,7 @@ model_list:
       extra_headers: {originator: codextender, chatgpt-account-id: ...}
       extra_body: {store: false, stream: true}       # FR-01, FR-05
       drop_params: true
-      additional_drop_params: [max_output_tokens, max_tokens, user]
+      additional_drop_params: [max_output_tokens, max_tokens, user, max_tool_calls]
     model_info:
       max_input_tokens: 1050000     # FR-06
       max_output_tokens: 128000
@@ -231,7 +230,5 @@ general_settings:
 - **No reactive 401 refresh.** Token refresh (FR-08) is poll-driven, not
   triggered by an actual 401 from Codex. Would recover faster from an
   externally-invalidated token; not yet implemented.
-- **No hardened production posture.** Single-user, single-machine,
-  `127.0.0.1`-only proxy. Not intended to be exposed beyond localhost/a
-  Tailscale-style private network the operator already trusts.
-</content>
+- **No hardened production posture.** Intended for a single user on a
+  single machine. Bind to `127.0.0.1`; do not expose it to other machines.

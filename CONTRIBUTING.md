@@ -18,7 +18,7 @@ Please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 ```bash
 git clone https://github.com/svenroth-ai/codextender.git
 cd codextender
-pip install -e .
+pip install -e '.[dev]'
 codextender --port 4000
 ```
 
@@ -26,9 +26,11 @@ Requires Python 3.11+ and a working Codex CLI login (`~/.codex/auth.json`).
 
 ## Verifying a change
 
-There is no automated test suite. Verify against the real thing: start the
-proxy, send a request (curl or a Claude Code session), and read the
-response. Run `uvx ruff check .` before opening a PR. If you touch a
+Run `pytest -q` and `uvx ruff check .`. The tests cover request translation,
+configuration and response handling without live Codex credentials. For
+behavior changes, also start a separate proxy on a free port, send a real
+request, and verify the response. Use Claude Code
+itself if the change affects how the client invokes a tool. If you touch a
 `*.ps1` script, check it against the Startup-folder constraint in
 [docs/architecture.md](docs/architecture.md).
 
@@ -54,7 +56,7 @@ response. Run `uvx ruff check .` before opening a PR. If you touch a
 
 ## CI and PR review
 
-Every PR runs lint and a patch smoke test (Ubuntu and Windows), a
+Every PR runs lint, automated tests and a patch smoke test (Ubuntu and Windows), a
 dependency audit, Semgrep, Gitleaks and CodeQL. All of them, plus the
 `PR Review` status, must pass before a PR can merge into `master`.
 
@@ -73,6 +75,8 @@ green; major updates wait for the maintainer.
    Trusted Publishing. It refuses a tag that does not match
    `npm/package.json`, a prerelease, or an already published version.
 
-The wrapper installs the Python package from GitHub on every run, so users
-of `npx @svenroth-ai/codextender@latest` get the current `master` code. The
-npm version only changes when the wrapper itself changes.
+The npm version identifies the wrapper, not a pinned Python revision. The
+wrapper checks GitHub's default branch on launch. With an existing install,
+`--no-upgrade` skips the check and a failed update leaves that install in
+use. A merge can make Python changes available without an npm publish.
+If you cut a release tag, keep all three version fields in sync.

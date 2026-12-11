@@ -27,6 +27,9 @@ controls your machine or your `~/.codex/auth.json`.
 ## Things to know
 
 - The proxy reads the OAuth tokens your Codex CLI stores in
-  `~/.codex/auth.json` and keeps them in memory.
-- Run it on localhost only. Do not expose it on a public interface: anyone
-  who can reach the port can spend your Codex quota.
+  `~/.codex/auth.json`. The access token is also written to the temporary
+  LiteLLM config for the lifetime of the process. Normal shutdown removes
+  that config; a forced stop can leave it behind.
+- The proxy binds only to `127.0.0.1`, regardless of `HOST`. The local API
+  key is public. Do not forward the port directly or rely on that key to
+  protect access from other machines.

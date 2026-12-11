@@ -15,5 +15,7 @@ PyPI package — this is the only distribution channel.
 npx @svenroth-ai/codextender@latest --port 4000
 ```
 
-All arguments pass straight through to `codextender`. Pass `--no-upgrade` to
-skip the update check on a run where you know you're already current.
+The proxy listens only on `127.0.0.1`.
+
+The wrapper passes all arguments except `--no-upgrade` to `codextender`.
+That flag skips the update check only if codextender is already installed.

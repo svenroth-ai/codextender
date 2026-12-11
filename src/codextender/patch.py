@@ -75,7 +75,9 @@ from __future__ import annotations
 
 import functools
 import logging
-from collections.abc import Mapping
+from collections.abc import AsyncIterable, Mapping
+
+from .web_search import SearchSourceStream, has_domain_filter
 
 logger = logging.getLogger("codextender.patch")
 
@@ -201,7 +203,18 @@ def _patch_stop_reason() -> bool:
         _maybe_fix_stop_reason(self, chunk)
         return chunk
 
+    original_sse_wrapper = cls.async_anthropic_sse_wrapper
+
+    @functools.wraps(original_sse_wrapper)
+    def patched_sse_wrapper(self):
+        result = original_sse_wrapper(self)
+        upstream = self.responses_stream
+        if isinstance(upstream, AsyncIterable) and not isinstance(upstream, SearchSourceStream):
+            self.responses_stream = SearchSourceStream(upstream)
+        return result
+
     cls.__anext__ = patched_anext
+    cls.async_anthropic_sse_wrapper = patched_sse_wrapper
     setattr(cls, _PATCHED_ATTR, True)
     logger.info("codextender: applied stop_reason patch to AnthropicResponsesStreamWrapper")
     return True
@@ -223,6 +236,8 @@ def _patch_system_role_items() -> bool:
     We call the original unmodified, then fold any system/developer role
     items in the returned `input` list into the plain `instructions` string
     instead of reimplementing the translator's cache-breakpoint logic.
+    On the same boundary, use Codex's native web_search instead of the
+    unsupported web_search_preview that LiteLLM emits for unfiltered searches.
     """
     try:
         from litellm.llms.anthropic.pass_through.responses_adapters import (
@@ -256,6 +271,12 @@ def _patch_system_role_items() -> bool:
         # parameters (auto_summary_level, drop_params, ...) that a fixed
         # signature here would reject.
         translated = original_translate_request(self, *args, **kwargs)
+        tools = translated.get("tools")
+        if tools:
+            translated["tools"] = [
+                {**tool, "type": "web_search"} if tool.get("type") == "web_search_preview" else tool
+                for tool in tools
+            ]
         return _fold_non_user_role_items_into_instructions(translated)
 
     cls.translate_request = patched_translate_request
@@ -433,6 +454,9 @@ def _patch_force_streaming() -> bool:
     @functools.wraps(original_async_handler)
     async def patched_async_handler(*args, stream: bool | None = False, **kwargs):
         _inject_cache_key(kwargs)
+        if has_domain_filter(kwargs.get("tools")):
+            # LiteLLM otherwise retries a rejected search without its domain filters.
+            kwargs["drop_params"] = False
         result = await original_async_handler(*args, stream=True, **kwargs)
         if stream:
             return result

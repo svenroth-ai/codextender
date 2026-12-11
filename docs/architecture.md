@@ -27,11 +27,11 @@ flowchart TB
 
     subgraph proxyproc["codextender process (single Python process)"]
         CLI["cli.py<br/>argparse, orchestration"]
-        PATCH["patch.py<br/>4 monkeypatches"]
+        PATCH["patch.py<br/>Codex compatibility patches"]
         AUTH["auth.py<br/>read/refresh Codex OAuth"]
         REFRESH["refresh.py<br/>background thread"]
         CONFIG["config.py<br/>render LiteLLM YAML"]
-        LITELLM["litellm proxy<br/>(in-process, not subprocess)"]
+        LITELLM["LiteLLM proxy"]
     end
 
     CODEXCLI["codex CLI<br/>(app-server subprocess)"]
@@ -60,23 +60,23 @@ flowchart TB
     PATCH -.->|monkeypatches applied<br/>before LITELLM constructed| LITELLM
 ```
 
-**Single process, not client-server-plus-sidecar.** `cli.py` runs LiteLLM's
-proxy server *in the same Python process* that applied the four
-`patch.py` monkeypatches — not as a subprocess via the `litellm` CLI binary.
-This is load-bearing: a patch only affects the process it was applied in, so
-shelling out to a separate `litellm` process would silently run unpatched.
+**Single process, not client-server-plus-sidecar.** `cli.py` applies the
+compatibility patches, then calls LiteLLM's CLI entry point in the same
+Python process. A separate `litellm` process would not inherit the patches.
+The CLI passes `--host 127.0.0.1` explicitly, overriding LiteLLM's default
+and any inherited `HOST` value. Only the port is configurable.
 
-**No static config file.** `config.render_config_yaml()` is called fresh on
-every launch and written to a `tempfile.TemporaryDirectory` that's deleted
-when the process exits — nothing sensitive (the OAuth access token baked
-into it) is ever left on disk after a restart.
+**No static config file.** `config.render_config_yaml()` generates a fresh
+config on every launch. It contains the OAuth access token and is written to
+`tempfile.TemporaryDirectory`. Normal shutdown cleans it up; a forced stop
+can leave it behind.
 
 ## Request flow (a normal Claude Code turn)
 
 ```mermaid
 sequenceDiagram
     participant CC as Claude Code
-    participant LL as LiteLLM (patched, in-process)
+    participant LL as Codextender (LiteLLM proxy)
     participant Codex as Codex backend
 
     CC->>LL: POST /v1/messages<br/>(Anthropic Messages shape)
@@ -92,10 +92,12 @@ sequenceDiagram
     end
 ```
 
-The four `patch.py` patches all sit on this one path, each closing a gap
-where Codex's Responses-API dialect diverges from what LiteLLM (correctly,
-per the documented standard) assumes. See `docs/requirements.md` FR-03/04/05
-and `patch.py`'s own module docstring for the verified root cause of each.
+The Messages path keeps requests with `stop_sequences` on Responses
+instead of routing them to Chat Completions. It also translates unfiltered
+web searches to Codex's native `web_search` tool on that same path. The
+server-side auto-mode classifier enters through a separate Chat
+Completions-to-Responses bridge. See `patch.py` for these compatibility
+changes.
 
 The system-prompt fold (FR-04) also strips Claude Code's
 `x-anthropic-billing-header:` line, whose content changes on every request,
@@ -171,7 +173,7 @@ two. No crash-restart loop yet (the Scheduled Task version had one via
 ```mermaid
 flowchart LR
     subgraph pip["pip (source repo)"]
-        A["pip install -e ."] --> B["codextender --port 4000"]
+        A["pip install -e ."] --> B["Start codextender on localhost"]
     end
     subgraph npx["npx (end-user)"]
         C["npx @svenroth-ai/codextender@latest"] --> D["resolve Python 3.11+"]
@@ -188,18 +190,14 @@ npm wrapper's `pip install --upgrade git+...`.
 
 ## Why litellm is pinned to an exact version
 
-All five `patch.py` monkeypatches target specific classes/methods inside
-LiteLLM's Anthropic-Responses translation internals (the fifth, on the chat to Responses bridge, serves the auto mode classifier) — not LiteLLM's public
-API. Pinning (`pyproject.toml`) means a future LiteLLM release can't
-silently change those internals out from under the patches; a version bump
-here is a deliberate act that must re-verify each patch still applies
-correctly, not an accident of `pip install --upgrade` picking up something
-newer.
+The patches target specific LiteLLM classes and methods on the Messages
+and Chat Completions paths. `pyproject.toml` pins the exact version so
+an install or upgrade cannot change those dependencies silently. Verify
+all patches again when changing the pin.
 
 `patch.py` also carries one diagnostic hook, `install_unknown_model_hint`,
 which appends an actionable sentence to LiteLLM's "Invalid model name" 400
-(the served aliases and the env var to set). It is not one of the four
-Codex-compatibility patches: it only changes an error message, and a failure
-to install it logs a warning instead of stopping startup. It targets
+(the served aliases and the env var to set). It only changes an error
+message, and a failure to install it does not stop startup. It targets
 `ProxyModelNotFoundError` and needs the same re-verification on a version
 bump.
