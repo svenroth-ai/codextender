@@ -77,6 +77,10 @@ import functools
 import logging
 from collections.abc import AsyncIterable, Mapping
 
+from .config import (
+    DEFAULT_CLASSIFIER_TRANSCRIPT_CHAR_BUDGET,
+    DEFAULT_CLASSIFIER_TRANSCRIPT_LINE_CHAR_LIMIT,
+)
 from .web_search import SearchSourceStream, has_domain_filter
 
 logger = logging.getLogger("codextender.patch")
@@ -84,20 +88,43 @@ logger = logging.getLogger("codextender.patch")
 _PATCHED_ATTR = "_codextender_patched"
 
 
-def apply() -> bool:
-    """Apply all four Codex-compatibility patches. Returns True only if all
-    applied — callers should treat a False return as a hard startup error,
-    not a silent no-op, since running unpatched means a broken tool-use loop,
-    a hard 400 on every request against Codex, or every auto-mode classifier
-    request silently failing.
-    """
+def apply(
+    *,
+    classifier_transcript_line_char_limit: int = DEFAULT_CLASSIFIER_TRANSCRIPT_LINE_CHAR_LIMIT,
+    classifier_transcript_char_budget: int = DEFAULT_CLASSIFIER_TRANSCRIPT_CHAR_BUDGET,
+) -> bool:
+    """Apply the LiteLLM patches. A False return is a hard startup error."""
     return (
         _patch_stop_reason()
         and _patch_system_role_items()
         and _patch_force_streaming()
         and _patch_chat_bridge_system_role()
         and _patch_stop_sequences_route()
+        and _patch_classifier_transcript_limits(
+            line_char_limit=classifier_transcript_line_char_limit,
+            char_budget=classifier_transcript_char_budget,
+        )
     )
+
+
+def _patch_classifier_transcript_limits(*, line_char_limit: int, char_budget: int) -> bool:
+    """Set process-wide limits at startup, leaving LiteLLM's renderer intact."""
+    try:
+        from litellm.llms.anthropic.messages import safeguards
+    except ImportError:
+        logger.error("Could not import LiteLLM safeguards; classifier transcript limits not applied.")
+        return False
+
+    limits = {
+        "TRANSCRIPT_LINE_CHAR_LIMIT": line_char_limit,
+        "TRANSCRIPT_CHAR_BUDGET": char_budget,
+    }
+    if not all(hasattr(safeguards, name) for name in limits):
+        logger.error("LiteLLM safeguards transcript constants are missing.")
+        return False
+    for name, value in limits.items():
+        setattr(safeguards, name, value)
+    return True
 
 
 _TIER_ENV_VARS = (

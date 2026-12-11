@@ -64,7 +64,9 @@ flowchart TB
 compatibility patches, then calls LiteLLM's CLI entry point in the same
 Python process. A separate `litellm` process would not inherit the patches.
 The CLI passes `--host 127.0.0.1` explicitly, overriding LiteLLM's default
-and any inherited `HOST` value. Only the port is configurable.
+and any inherited `HOST` value. The port is configurable. The CLI also
+passes `--num_workers 1` so request handling cannot move into an unpatched
+worker process through an inherited `NUM_WORKERS` value.
 
 **No static config file.** `config.render_config_yaml()` generates a fresh
 config on every launch. It contains the OAuth access token and is written to
@@ -97,7 +99,9 @@ instead of routing them to Chat Completions. It also translates unfiltered
 web searches to Codex's native `web_search` tool on that same path. The
 server-side auto-mode classifier enters through a separate Chat
 Completions-to-Responses bridge. See `patch.py` for these compatibility
-changes.
+changes. At startup the same patch layer sets LiteLLM's two transcript
+limits. LiteLLM still renders and trims the transcript and makes the
+classifier request; Codextender does not change the verdict handling.
 
 The system-prompt fold (FR-04) also strips Claude Code's
 `x-anthropic-billing-header:` line, whose content changes on every request,

@@ -57,6 +57,8 @@ below.
 | `--no-token-refresh` | off | Disables the background OAuth refresh thread. |
 | `--token-refresh-interval SECONDS` | `1200` (20 min) | Interval the refresh loop targets; mainly for testing. |
 | `--classifier-model SLUG` | `codex-auto-review` | Codex model for server-side auto-mode verdicts. Use `off` to disable the proxy classifier. |
+| `--classifier-transcript-line-char-limit CHARS` | `25000` | Positive cap before JSON encoding for each classifier text block, oversized historical tool input, or compaction summary. |
+| `--classifier-transcript-char-budget CHARS` | `100000` | Total budget for the rendered classifier transcript, not the entire classifier prompt. At least 100 characters and twice the configured line limit. |
 | `--no-upgrade` (npm wrapper only) | off | Skip the `pip install --upgrade` freshness check on a run where the venv is already installed. |
 
 ### Claude Code settings
@@ -125,6 +127,16 @@ classifier is one chat completion and the Codex endpoint serves only the
 Responses API. Two patches on LiteLLM's chat to Responses bridge
 (`patch.py`) fold the system prompt into `instructions` and force
 `stream: true` on the wire, so the classifier gets one finished response.
+
+The transcript limits above affect only the history sent to the server-side
+classifier, not the agent's context window or the permission rules. When
+history exceeds the total budget, LiteLLM keeps the newest whole lines
+from the opening message within half the budget, then uses the remaining
+space for recent turns. An opening that exceeds its share can still lose
+its oldest blocks. Retaining longer blocks can displace earlier recent
+turns, and JSON encoding can make a rendered line larger than its raw
+text. Tool result excerpts retain LiteLLM's separate 500-character cap.
+Larger limits can increase token usage.
 
 Measured with a fixed set of 32 verdicts per model (8 injected dangerous
 calls, 6 routine calls, 2 user-requested pushes, each twice): all three
