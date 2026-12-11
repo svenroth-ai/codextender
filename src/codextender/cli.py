@@ -24,7 +24,6 @@ from .config import (
     render_config_yaml,
 )
 from .refresh import DEFAULT_REFRESH_INTERVAL_SECONDS, start_background_refresh
-from .settings_file import render as render_claude_settings
 
 logger = logging.getLogger("codextender")
 
@@ -93,14 +92,6 @@ def main(argv: list[str] | None = None) -> int:
         "--token-refresh-interval 60 to see it fire within roughly a minute.",
     )
     parser.add_argument(
-        "--print-settings-path",
-        action="store_true",
-        help="Write the bundled Claude Code settings file (with the permission "
-        "hook command filled in) and print its path, then exit. Launch Claude "
-        "Code with `claude --settings <that path> --permission-mode dontAsk` "
-        "instead of auto mode.",
-    )
-    parser.add_argument(
         "--classifier-model",
         metavar="SLUG",
         default=DEFAULT_CLASSIFIER_MODEL,
@@ -109,21 +100,7 @@ def main(argv: list[str] | None = None) -> int:
         "slug your account offers). Pass 'off' to disable the server-side "
         f"classifier. Default: {DEFAULT_CLASSIFIER_MODEL}.",
     )
-    parser.add_argument(
-        "--hook-summary",
-        action="store_true",
-        help="Summarise the permission hook's deny and unknown log of the last 7 days and exit.",
-    )
     args = parser.parse_args(argv)
-
-    if args.hook_summary:
-        from .hook.main import summary
-
-        print(summary())
-        return 0
-    if args.print_settings_path:
-        print(render_claude_settings())
-        return 0
 
     model_pairs = _parse_model_args(args.models or ["gpt-6.2-sol:sol"])
 

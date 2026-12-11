@@ -164,7 +164,6 @@ ANTHROPIC_DEFAULT_OPUS_MODEL=sol \
 ANTHROPIC_DEFAULT_SONNET_MODEL=sol \
 ANTHROPIC_DEFAULT_HAIKU_MODEL=sol \
 CLAUDE_CODE_MAX_CONTEXT_TOKENS=1050000 \
-CLAUDE_CODE_AUTO_MODE_SERVER=0 \
 CODEXTENDER_ACTIVE=1 \
 CODEXTENDER_MODEL=sol \
 claude
@@ -240,32 +239,12 @@ tokens for a long one) and about 2 s of latency. When the judge is unavailable
 commands such as `git` calls and still runs read-only ones such as `ls`. Details:
 [docs/spec.md](docs/spec.md).
 
-### Fewer permission prompts without auto mode
+### Claude Code settings
 
-Auto mode needs Claude Code's own classifier, and behind a gateway that
-classifier falls back to your Codex model. To not depend on it, launch with
-the bundled settings file and `dontAsk`:
-
-```bash
-claude --settings "$(codextender --print-settings-path)" --permission-mode dontAsk
-# installed through npx:
-claude --settings "$(npx @svenroth-ai/codextender@latest --no-upgrade --print-settings-path)" --permission-mode dontAsk
-```
-
-The file registers a permission hook (`python -m codextender.hook`) that
-parses every Bash and PowerShell command and decides each part by a list of
-exact allowed forms. Anything not on the list is denied and logged, so nothing
-waits for a prompt. Merge, force pushes, pushes to `main`, recursive deletes,
-publish commands and secret files are denied with a reason. Scripts run only
-from trusted directories outside the worktree, set in an optional
-`.codextender/policy.json`.
-
-The hook is a control and a guardrail, not protection. It catches model
-mistakes and unwanted actions; it does not stop code that runs its own code
-(tests, `make`, pre-commit hooks). For that you need isolation. Every denied
-and unknown call is logged to `~/.codextender/hook-log.jsonl`; review it with
-`codextender --hook-summary`. Details: [docs/hook-policy.md](docs/hook-policy.md)
-and [docs/spec.md](docs/spec.md#claude-code-settings-file).
+Codextender ships no Claude Code settings. Sessions use your own settings
+(`~/.claude/settings.json` and the project's). The proxy's classifier receives
+your permission rules, your `auto_mode` text and your trusted directories from
+Claude Code with every request.
 
 ## Autostart (Windows)
 

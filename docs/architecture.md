@@ -186,18 +186,6 @@ No PyPI package exists — GitHub is the only source for the Python package,
 whether installed directly (`pip install -e .`) or indirectly through the
 npm wrapper's `pip install --upgrade git+...`.
 
-## Claude Code settings file and permission hook
-
-Auto mode's classifier is a Claude Code feature that cannot be served by the
-proxy (the server-side review needs Anthropic's own endpoint). Codextender
-therefore ships `claude-settings.json`, which a launcher passes to Claude Code
-with `--settings`, and a `PreToolUse` hook (`src/codextender/hook/`) that makes
-the permission decisions a static rule list cannot (commands with variables,
-`$env:` prefixes, `$( )`, `git -C` in PowerShell). The proxy never reads either;
-only `cli.py` exposes the rendered file's path (`--print-settings-path`). The hook is a
-separate process per tool call and imports nothing from the proxy.
-Rules, hook behaviour and limits: see docs/spec.md and docs/hook-policy.md.
-
 ## Why litellm is pinned to an exact version
 
 All five `patch.py` monkeypatches target specific classes/methods inside
