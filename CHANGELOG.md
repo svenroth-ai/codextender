@@ -6,6 +6,15 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- A request with `stop_sequences` failed with HTTP 404 and put the deployment
+  into cooldown: LiteLLM sends such a request to chat completions, which the
+  Codex endpoint does not serve. Claude Code's own client-side auto mode
+  classifier sends `stop_sequences`, so every session started with
+  `CLAUDE_CODE_AUTO_MODE_SERVER=0` could not judge any command. The request now
+  stays on the Responses API.
+
 ### Removed
 
 - The permission hook engine (`python -m codextender.hook`), the bundled

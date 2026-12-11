@@ -94,6 +94,7 @@ def apply() -> bool:
         and _patch_system_role_items()
         and _patch_force_streaming()
         and _patch_chat_bridge_system_role()
+        and _patch_stop_sequences_route()
     )
 
 
@@ -324,6 +325,55 @@ def _patch_chat_bridge_system_role() -> bool:
     cls.transform_request = patched_transform_request
     setattr(cls, patched_attr, True)
     logger.info("codextender: applied system-role and stream patch to LiteLLMResponsesTransformationHandler")
+    return True
+
+
+def _patch_stop_sequences_route() -> bool:
+    """Monkeypatch LiteLLM's choice between the Responses API and chat completions.
+
+    Root cause (verified live, 2026-12-11, litellm 1.113.1): an Anthropic
+    request that carries `stop_sequences` is sent to chat completions
+    (`_should_route_to_responses_api` returns False for it, because the
+    Responses API has no stop parameter). The Codex endpoint serves only the
+    Responses API and answers `/chat/completions` with 404, so the request
+    fails and the router puts the deployment into cooldown. Claude Code's own
+    client-side classifier sends `stop_sequences: ["</block>"]`.
+
+    Patch strategy: call the decision unmodified, but tell it there are no
+    stop sequences. Every deployment of this proxy is a Codex deployment.
+    """
+    try:
+        from litellm.llms.anthropic.messages.native import handler as mod
+    except ImportError:
+        logger.error(
+            "codextender: could not import LiteLLM's native Anthropic messages handler. "
+            "Is litellm==1.113.1 installed?"
+        )
+        return False
+
+    original = getattr(mod, "_should_route_to_responses_api", None)
+    if original is None:
+        logger.error(
+            "codextender: LiteLLM no longer exposes _should_route_to_responses_api. "
+            "This patch needs updating for your installed litellm version."
+        )
+        return False
+
+    patched_attr = _PATCHED_ATTR + "_stop_sequences"
+    if getattr(original, patched_attr, False):
+        return True
+
+    @functools.wraps(original)
+    def patched_route(*args, **kwargs):
+        if len(args) > 4:  # stop_sequences passed positionally
+            args = (*args[:4], None, *args[5:])
+        else:
+            kwargs["stop_sequences"] = None
+        return original(*args, **kwargs)
+
+    setattr(patched_route, patched_attr, True)
+    mod._should_route_to_responses_api = patched_route
+    logger.info("codextender: applied stop_sequences routing patch to the native Anthropic messages handler")
     return True
 
 
