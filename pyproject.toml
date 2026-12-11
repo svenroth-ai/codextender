@@ -25,7 +25,10 @@ dependencies = [
     # only shows up against Codex's non-standard Responses API dialect.
     # A LiteLLM upgrade could silently change or remove that class, see
     # src/codextender/patch.py for the guarded-import fallback behavior.
-    "litellm[proxy]==1.113.1",
+    "litellm[proxy]==1.114.0rc2",
+    # litellm 1.114.0rc2 does not start without it (its A2A module needs the SDK).
+    # Drop both lines for litellm==1.114.0 once that release exists.
+    "a2a-sdk>=1.1.0,<2.0",
     "pyyaml>=6.0",
 ]
 

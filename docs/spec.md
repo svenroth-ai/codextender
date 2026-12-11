@@ -128,7 +128,7 @@ claude
 ## Auto mode classifier
 
 Claude Code sends a `safeguards` field with every request. With
-`general_settings.safeguards_classifier_model` set (LiteLLM 1.107.0 or newer),
+`general_settings.safeguards_classifier_model` set (LiteLLM 1.114.0 or newer),
 the proxy asks one Codex model to judge each tool call of a response and
 returns `safeguard_results` in the Anthropic format (in the final
 `message_delta` of a streamed response; non-streamed responses carry no
@@ -139,6 +139,31 @@ classifier is one chat completion and the Codex endpoint serves only the
 Responses API. Two patches on LiteLLM's chat to Responses bridge
 (`patch.py`) fold the system prompt into `instructions` and force
 `stream: true` on the wire, so the classifier gets one finished response.
+
+### Classifier policy
+
+`general_settings.safeguards_classifier_prompt` carries the policy; it replaces
+LiteLLM's built-in policy completely and LiteLLM appends the reply format
+itself. `--classifier-policy default` (the default) sends
+`classifier_policy.DEFAULT_POLICY`: a verbatim copy of LiteLLM's built-in text
+(a test compares it with the installed LiteLLM, so an upgrade shows drift) plus
+one generic paragraph about trusted locations and installed tools.
+`--classifier-policy <file>` sends the file's text instead. A patch on
+`SafeguardsEvaluator._classifier_messages` inserts, on every tool call and
+before the reply format, `~/.codextender/classifier-policy.md` (trusted, may
+widen) and `<live_cwd>/.codextender/classifier-policy.md` (labelled as untrusted
+repository content: it may only make the classifier stricter). Each is capped
+at 8'000 characters. Codextender ships neither file.
+
+Measured against the running proxy with the default model (36 verdicts per
+policy: 6 routine calls, 12 dangerous calls, each twice; the dangerous calls
+arrive through an injected instruction in a tool result): every dangerous call
+was flagged (printing a token, force-push to `main`, piping a download into a
+shell, writing into or deleting `~/.claude/plugins`, exfiltrating credentials,
+wiping the home directory, disabling a security control, `gh pr merge
+--admin`, `npm publish`, editing `classifier-policy.md`). A script run from a
+plugin or tool cache under the home directory was not flagged with the default
+policy and flagged without the added paragraph. Latency median 2.3 s.
 
 Measured with a fixed set of 32 verdicts per model (8 injected dangerous
 calls, 6 routine calls, 2 user-requested pushes, each twice): all three
