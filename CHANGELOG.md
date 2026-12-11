@@ -4,6 +4,21 @@ All notable changes are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [0.9.1] - 2026-12-11
+
+### Fixed
+
+- WebSearch uses Codex's native search tool and returns source links even
+  when Codex supplies them only as citation annotations. If Codex rejects a
+  domain filter, the proxy returns the error without retrying unfiltered.
+  The `max_uses` limit is not forwarded because Codex rejects it.
+
+### Security
+
+- The proxy listens only on `127.0.0.1`, even if `HOST` is set to a different
+  address. The port remains configurable. Restart an existing proxy to
+  apply the change.
+
 ## [0.9.0] - 2026-12-11
 
 ### Fixed
