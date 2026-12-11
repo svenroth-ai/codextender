@@ -70,6 +70,8 @@ CLASSIFIER_DEPLOYMENT = "codextender-classifier"
 # Default classifier model. Measured against gpt-6-luna and gpt-6.2-sol (see
 # docs/spec.md): same catch rate, no false alarm on routine git work.
 DEFAULT_CLASSIFIER_MODEL = "codex-auto-review"
+DEFAULT_CLASSIFIER_TRANSCRIPT_LINE_CHAR_LIMIT = 25_000
+DEFAULT_CLASSIFIER_TRANSCRIPT_CHAR_BUDGET = 100_000
 
 # Declared context window for this model family (see the module docstring's
 # "max_input_tokens" note for why this overrides LiteLLM's own cost-map

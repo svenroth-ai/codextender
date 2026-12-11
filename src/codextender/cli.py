@@ -21,6 +21,8 @@ from .auth import CodexAuthError, load_credentials, resolve_codex_binary
 from .config import (
     CODEX_RESPONSES_API_BASE,
     DEFAULT_CLASSIFIER_MODEL,
+    DEFAULT_CLASSIFIER_TRANSCRIPT_CHAR_BUDGET,
+    DEFAULT_CLASSIFIER_TRANSCRIPT_LINE_CHAR_LIMIT,
     render_config_yaml,
 )
 from .refresh import DEFAULT_REFRESH_INTERVAL_SECONDS, start_background_refresh
@@ -101,12 +103,32 @@ def main(argv: list[str] | None = None) -> int:
         "slug your account offers). Pass 'off' to disable the server-side "
         f"classifier. Default: {DEFAULT_CLASSIFIER_MODEL}.",
     )
+    parser.add_argument(
+        "--classifier-transcript-line-char-limit",
+        type=_positive_int,
+        metavar="CHARS",
+        default=DEFAULT_CLASSIFIER_TRANSCRIPT_LINE_CHAR_LIMIT,
+        help="Server-side classifier transcript cap per text block. Default: %(default)s.",
+    )
+    parser.add_argument(
+        "--classifier-transcript-char-budget",
+        type=_positive_int,
+        metavar="CHARS",
+        default=DEFAULT_CLASSIFIER_TRANSCRIPT_CHAR_BUDGET,
+        help="Total rendered transcript budget for the server-side classifier. Default: %(default)s.",
+    )
     args = parser.parse_args(argv)
+    minimum_budget = max(100, 2 * args.classifier_transcript_line_char_limit)
+    if args.classifier_transcript_char_budget < minimum_budget:
+        parser.error(f"--classifier-transcript-char-budget must be at least {minimum_budget} for this line limit")
 
     model_pairs = _parse_model_args(args.models or ["gpt-6.2-sol:sol"])
 
-    if not patch.apply():
-        logger.error("Refusing to start unpatched — tool-use loops would silently break.")
+    if not patch.apply(
+        classifier_transcript_line_char_limit=args.classifier_transcript_line_char_limit,
+        classifier_transcript_char_budget=args.classifier_transcript_char_budget,
+    ):
+        logger.error("Refusing to start because a required LiteLLM patch failed.")
         return 1
     patch.install_unknown_model_hint([alias for alias, _ in model_pairs])
 
@@ -162,13 +184,20 @@ def main(argv: list[str] | None = None) -> int:
         # actually gets used when the proxy app is constructed.
         from litellm.proxy.proxy_cli import run_server
 
-        # Explicitly override LiteLLM's HOST environment variable and wildcard default.
+        # Keep serving on loopback and in the process that owns the patches.
         run_server.main(
-            args=["--config", str(config_path), "--host", BIND_HOST, "--port", str(args.port)],
+            args=["--config", str(config_path), "--host", BIND_HOST, "--port", str(args.port), "--num_workers", "1"],
             standalone_mode=False,
         )
 
     return 0
+
+
+def _positive_int(value: str) -> int:
+    number = int(value)
+    if number <= 0:
+        raise argparse.ArgumentTypeError("must be a positive integer")
+    return number
 
 
 def _parse_model_args(raw: list[str]) -> list[tuple[str, str]]:
