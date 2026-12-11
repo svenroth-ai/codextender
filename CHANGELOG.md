@@ -4,6 +4,17 @@ All notable changes are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [0.9.2] - 2026-12-11
+
+### Fixed
+
+- The server-side auto-mode classifier retains more of the session's opening
+  instructions and recent conversation. Its transcript defaults to 25'000
+  characters per text block and 100'000 overall. Both limits are configurable
+  via the CLI. Historical tool results still use 500-character excerpts.
+- The proxy stays in one process even if `NUM_WORKERS` is set, so requests
+  cannot be handled by a worker without the compatibility patches.
+
 ## [0.9.1] - 2026-12-11
 
 ### Fixed

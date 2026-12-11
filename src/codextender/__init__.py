@@ -1,3 +1,3 @@
 """codextender — run Claude Code on your OpenAI/ChatGPT Codex-plan models."""
 
-__version__ = "0.9.1"
+__version__ = "0.9.2"
