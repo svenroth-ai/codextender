@@ -93,9 +93,10 @@ def test_child_env_drops_gateway_and_session_variables():
         "CLAUDE_CONFIG_DIR": "/c", "PATH": "/bin",
     }
     child = judge.child_env(env)
-    assert child.pop("CLAUDE_CONFIG_DIR") == "/c"
-    assert child.pop("PATH") == "/bin"
-    assert all(name.startswith("CLAUDE_CODE_DISABLE_") for name in child)
+    assert child["CLAUDE_CONFIG_DIR"] == "/c"
+    assert child["PATH"] == "/bin"
+    added = set(child) - {"CLAUDE_CONFIG_DIR", "PATH"}
+    assert all(name.startswith("CLAUDE_CODE_DISABLE_") for name in added)
 
 
 ANSWER = {"is_error": False, "result": "ok", "num_turns": 1, "modelUsage": {"m": {}}}
