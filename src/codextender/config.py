@@ -55,6 +55,16 @@ from __future__ import annotations
 
 import yaml
 
+from .judge import (
+    CLAUDE_CLI,
+    CLI_PROVIDER,
+    CODEX,
+    OPENROUTER,
+    OPENROUTER_API_BASE,
+    OPENROUTER_KEY_VAR,
+    Judge,
+)
+
 CODEX_RESPONSES_API_BASE = "https://chatgpt.com/backend-api/codex"
 
 # Deliberately NOT a hardcoded model catalog — Codex's model lineup has
@@ -87,12 +97,12 @@ def render_config_yaml(
     api_base: str,
     access_token: str,
     account_id: str | None,
-    classifier_model: str | None = None,
+    judge: Judge | None = None,
 ) -> str:
     """``models`` is a list of ``(alias, model_slug)`` pairs — one
     ``model_list`` entry each, all sharing the same Codex credentials/quirks.
-    ``classifier_model`` is a Codex model slug that judges every tool call for
-    Claude Code's auto mode (None leaves the server-side classifier off).
+    ``judge`` rates every tool call for Claude Code's auto mode (None leaves
+    the server-side classifier off).
     """
     extra_headers = {"originator": "codextender"}
     if account_id:
@@ -130,8 +140,23 @@ def render_config_yaml(
     model_list = [entry(alias, model) for alias, model in models]
 
     general_settings: dict = {"master_key": PROXY_MASTER_KEY}
-    if classifier_model:
-        model_list.append(entry(CLASSIFIER_DEPLOYMENT, classifier_model, via_responses=True))
+    if judge:
+        if judge.route == CODEX:
+            classifier = entry(CLASSIFIER_DEPLOYMENT, judge.model, via_responses=True)
+        else:
+            params = {
+                OPENROUTER: {
+                    "model": f"openrouter/{judge.model}",
+                    "api_base": OPENROUTER_API_BASE,
+                    "api_key": f"os.environ/{OPENROUTER_KEY_VAR}",  # never written to disk
+                },
+                CLAUDE_CLI: {"model": f"{CLI_PROVIDER}/{judge.model}"},
+            }[judge.route]
+            classifier = {"model_name": CLASSIFIER_DEPLOYMENT, "litellm_params": params, "model_info": {}}
+        # A cooled-down judge would be reported as "not served" instead of
+        # "unavailable", and Claude Code would then ask a different judge.
+        classifier["model_info"]["cooldown_time"] = 0
+        model_list.append(classifier)
         # LiteLLM >= 1.107.0 judges every tool call with this deployment and
         # answers Claude Code's `safeguards` field server-side.
         general_settings["safeguards_classifier_model"] = CLASSIFIER_DEPLOYMENT

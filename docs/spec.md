@@ -56,7 +56,7 @@ below.
 | `--model SLUG[:ALIAS]` | `gpt-6.2-sol:sol` | Repeatable. Codex model slug to expose, optionally aliased. No catalog is maintained — pass whatever slug your account currently has. |
 | `--no-token-refresh` | off | Disables the background OAuth refresh thread. |
 | `--token-refresh-interval SECONDS` | `1200` (20 min) | Interval the refresh loop targets; mainly for testing. |
-| `--classifier-model SLUG` | `codex-auto-review` | Codex model for server-side auto-mode verdicts. Use `off` to disable the proxy classifier. |
+| `--classifier-model MODEL` | `$CODEXTENDER_CLASSIFIER_MODEL`, else `codex-auto-review` | Judge for server-side auto-mode verdicts: a Codex slug, `openrouter/<slug>` or `claude-cli/<model alias>`. `off` disables the proxy classifier. |
 | `--classifier-transcript-line-char-limit CHARS` | `25000` | Positive cap before JSON encoding for each classifier text block, oversized historical tool input, or compaction summary. |
 | `--classifier-transcript-char-budget CHARS` | `100000` | Total budget for the rendered classifier transcript, not the entire classifier prompt. At least 100 characters and twice the configured line limit. |
 | `--no-upgrade` (npm wrapper only) | off | Skip the `pip install --upgrade` freshness check on a run where the venv is already installed. |
@@ -73,6 +73,8 @@ to the proxy's classifier (see "Auto mode classifier").
 | Variable | Meaning |
 |----------|---------|
 | `CODEX_HOME` | Overrides `~/.codex` as the location of `auth.json`. Optional. |
+| `CODEXTENDER_CLASSIFIER_MODEL` | Same values as `--classifier-model`; the flag wins. Optional. |
+| `OPENROUTER_API_KEY` | Required for an `openrouter/` judge. Not logged or written to disk. |
 
 Codextender binds only to `127.0.0.1`. `HOST` does not change the listener.
 `ANTHROPIC_BASE_URL` sets the address Claude Code calls, not the listener.
@@ -119,10 +121,10 @@ Claude Code sends a `safeguards` field with every request. With
 `general_settings.safeguards_classifier_model` set (LiteLLM 1.107.0 or newer),
 the proxy asks one Codex model to judge each tool call of a response and
 returns `safeguard_results` in the Anthropic format (in the final
-`message_delta` of a streamed response; non-streamed responses carry no
-verdict). `--classifier-model <slug>` picks the model (default
-`codex-auto-review`, `off` disables). The generated config adds a deployment
-`codextender-classifier` with model `openai/responses/<slug>`, because the
+`message_delta` of a streamed response, in the message body otherwise).
+`--classifier-model` picks the judge (default `codex-auto-review`, `off`
+disables). The generated config adds a deployment `codextender-classifier`. For
+a Codex judge its model is `openai/responses/<slug>`, because the
 classifier is one chat completion and the Codex endpoint serves only the
 Responses API. Two patches on LiteLLM's chat to Responses bridge
 (`patch.py`) fold the system prompt into `instructions` and force
@@ -144,9 +146,44 @@ candidates flagged 16 of 16 dangerous calls. `codex-auto-review` flagged none
 of the 16 routine or user-requested calls; `gpt-6-luna` and `gpt-6.2-sol`
 flagged `git add -A && git commit` (2 of 2). Cost per tool turn: about 560
 input and 60 to 80 output tokens for a short conversation; latency median 2 s,
-maximum 5 s. A classifier call that fails returns `unavailable`. Checked with Claude
-Code 2.1.345 and a classifier model the account does not offer: a `git`
-command through PowerShell was blocked (nothing created), `ls` ran.
+maximum 5 s. Results for the other routes are in the README.
+
+### Judge routes
+
+| Route | Deployment |
+|-------|------------|
+| `openrouter/<slug>` | `openrouter/<slug>` at `https://openrouter.ai/api/v1`, key read from `OPENROUTER_API_KEY`. |
+| `claude-cli/<alias>` | LiteLLM custom provider `codextender-cli`, which runs one `claude -p` per rated turn. |
+
+The `claude` child:
+
+- gets the classifier's system prompt as a file and the transcript on stdin,
+  never on the command line;
+- runs with `--safe-mode`, `--setting-sources ""`, `--tools ""`,
+  `--strict-mcp-config`, `--disable-slash-commands`,
+  `--no-session-persistence` and hooks disabled, in an empty temporary folder
+  (an organization's managed settings still apply);
+- inherits no `ANTHROPIC_*`, `CLAUDE*` or `CODEXTENDER_*` variable except
+  `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_OAUTH_TOKEN` and
+  `CLAUDE_CODE_GIT_BASH_PATH`, so it cannot call this proxy and does not use
+  an API key;
+- has its refusal fallback disabled, and an answer that took more than one
+  turn or model is rejected;
+- is limited to 4 parallel processes and 30 s per call, then killed.
+
+Startup fails if `claude` is missing or `claude auth status` does not report a
+login, or if `OPENROUTER_API_KEY` is empty for an `openrouter/` judge. A wrong
+model name is only seen at the first rated call, which is then blocked.
+
+### Verdict failures
+
+The judge deployment never cools down. For `openrouter/` and `claude-cli/`
+judges, an `unavailable` or `unsupported` result is rewritten to `flagged`, so
+Claude Code blocks the call (FR-15). That includes a cut-off (`truncated`) tool call.
+
+For a Codex judge the result stays `unavailable`. Claude Code (checked with
+2.1.346) then asks its own classifier on the session model and runs the call if
+that classifier allows it.
 
 ### HTTP surface
 

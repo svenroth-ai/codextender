@@ -4,6 +4,20 @@ All notable changes are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- The auto-mode judge can run outside Codex: `--classifier-model` also accepts
+  `openrouter/<slug>` and `claude-cli/<model alias>`, and the same value can be
+  set in `CODEXTENDER_CLASSIFIER_MODEL`. With these two routes a call without a
+  verdict is blocked.
+
+### Fixed
+
+- Non-streamed responses keep the classifier's verdicts.
+- A failing classifier deployment no longer cools down.
+
 ## [0.9.2] - 2026-12-11
 
 ### Fixed

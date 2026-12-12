@@ -15,6 +15,7 @@
 # command/port/model flags stay in exactly one place).
 #
 # Run it:  right-click -> "Run with PowerShell", or `.\scripts\start-codextender.ps1`
+# Judge:   set CODEXTENDER_CLASSIFIER_MODEL (see README) to pick the auto mode judge.
 # Stop it: Get-Process codextender | Stop-Process
 # Log:     %LOCALAPPDATA%\codextender\logs\codextender.log
 # ---------------------------------------------------------------------------
@@ -46,6 +47,15 @@ if ($existing) {
     Write-Host "Stopping existing codextender (PID $($existing.Id -join ', '))..." -ForegroundColor Yellow
     $existing | Stop-Process -Force
     Start-Sleep -Milliseconds 500
+}
+
+# The proxy inherits this window's environment. Fill in user variables that were
+# saved (setx) after this window's parent process started.
+foreach ($name in 'CODEXTENDER_CLASSIFIER_MODEL', 'OPENROUTER_API_KEY') {
+    if (-not [Environment]::GetEnvironmentVariable($name, 'Process')) {
+        $saved = [Environment]::GetEnvironmentVariable($name, 'User')
+        if ($saved) { [Environment]::SetEnvironmentVariable($name, $saved, 'Process') }
+    }
 }
 
 Write-Host 'Starting codextender in the background...' -ForegroundColor Cyan

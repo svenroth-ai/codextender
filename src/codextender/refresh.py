@@ -67,6 +67,7 @@ import time
 from dataclasses import dataclass
 
 from .auth import CodexAuthError, decode_jwt_exp, refresh_via_app_server
+from .config import CODEX_RESPONSES_API_BASE
 
 logger = logging.getLogger("codextender.refresh")
 
@@ -188,7 +189,9 @@ def _push_token_into_live_router(new_access_token: str) -> int:
     updated = 0
     for entry in router.model_list:
         litellm_params = entry.get("litellm_params") or {}
-        if litellm_params.get("api_key") is None:
+        # Only Codex deployments: another route's key must never be replaced
+        # by the Codex token and sent to that provider.
+        if litellm_params.get("api_base") != CODEX_RESPONSES_API_BASE:
             continue
         litellm_params["api_key"] = new_access_token
         updated += 1

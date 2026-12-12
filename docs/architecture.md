@@ -126,6 +126,17 @@ the deployment's own `extra_headers`, because LiteLLM would otherwise drop
 `originator` and `chatgpt-account-id`. Verified live: Codex ignores the body
 field on its own and caches by the header.
 
+## Auto mode judge
+
+`judge.py` resolves the classifier model into one of three routes and checks
+the route's requirement at startup. `config.py` renders one classifier
+deployment for it. OpenRouter is a built-in LiteLLM provider. The `claude` CLI
+is a custom provider registered through `litellm.custom_provider_map`, so
+LiteLLM's classifier, transcript and verdict parsing stay unchanged. For the
+two non-Codex routes a patch on `SafeguardsEvaluator.evaluate` turns a missing
+verdict into a block. Token refresh only updates deployments that point at the
+Codex backend, so the Codex token never reaches another provider.
+
 ## Background token refresh
 
 ```mermaid

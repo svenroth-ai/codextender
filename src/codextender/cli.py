@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -25,12 +26,21 @@ from .config import (
     DEFAULT_CLASSIFIER_TRANSCRIPT_LINE_CHAR_LIMIT,
     render_config_yaml,
 )
+from .judge import (
+    CLAUDE_CLI,
+    CODEX,
+    JudgeError,
+    check_judge,
+    parse_judge,
+    register_cli_judge,
+)
 from .refresh import DEFAULT_REFRESH_INTERVAL_SECONDS, start_background_refresh
 
 logger = logging.getLogger("codextender")
 
 BIND_HOST = "127.0.0.1"
 DEFAULT_PORT = 4000
+CLASSIFIER_MODEL_VAR = "CODEXTENDER_CLASSIFIER_MODEL"
 
 
 def _force_utf8_streams() -> None:
@@ -96,12 +106,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--classifier-model",
-        metavar="SLUG",
-        default=DEFAULT_CLASSIFIER_MODEL,
-        help="Codex model slug that judges every tool call for Claude Code's "
-        "auto mode (LiteLLM safeguards_classifier_model; any alias or "
-        "slug your account offers). Pass 'off' to disable the server-side "
-        f"classifier. Default: {DEFAULT_CLASSIFIER_MODEL}.",
+        metavar="MODEL",
+        help="Model that judges every tool call for Claude Code's auto mode: a "
+        "Codex slug, openrouter/<slug> (needs OPENROUTER_API_KEY) or "
+        "claude-cli/<model alias> (uses your Claude Code login). Pass 'off' to "
+        f"disable the server-side classifier. Default: ${CLASSIFIER_MODEL_VAR}, "
+        f"else {DEFAULT_CLASSIFIER_MODEL}.",
     )
     parser.add_argument(
         "--classifier-transcript-line-char-limit",
@@ -124,9 +134,19 @@ def main(argv: list[str] | None = None) -> int:
 
     model_pairs = _parse_model_args(args.models or ["gpt-6.2-sol:sol"])
 
+    try:
+        judge = parse_judge(
+            args.classifier_model or os.environ.get(CLASSIFIER_MODEL_VAR, "").strip() or DEFAULT_CLASSIFIER_MODEL
+        )
+        claude_binary = check_judge(judge) if judge else None
+    except JudgeError as exc:
+        logger.error(str(exc))
+        return 1
+
     if not patch.apply(
         classifier_transcript_line_char_limit=args.classifier_transcript_line_char_limit,
         classifier_transcript_char_budget=args.classifier_transcript_char_budget,
+        block_without_verdict=judge is not None and judge.route != CODEX,
     ):
         logger.error("Refusing to start because a required LiteLLM patch failed.")
         return 1
@@ -143,13 +163,19 @@ def main(argv: list[str] | None = None) -> int:
         api_base=CODEX_RESPONSES_API_BASE,
         access_token=creds.access_token,
         account_id=creds.account_id,
-        classifier_model=None if args.classifier_model == "off" else args.classifier_model,
+        judge=judge,
     )
 
     with tempfile.TemporaryDirectory(prefix="codextender-") as tmp_dir:
         config_path = Path(tmp_dir) / "config.yaml"
         config_path.write_text(config_yaml, encoding="utf-8")
 
+        if judge and judge.route == CLAUDE_CLI:
+            workdir = Path(tmp_dir) / "judge"
+            workdir.mkdir()
+            register_cli_judge(claude_binary, workdir)
+
+        logger.info("Auto mode classifier: %s", judge.describe() if judge else "off")
         aliases = ", ".join(alias for alias, _ in model_pairs)
         local_url = f"http://{BIND_HOST}:{args.port}"
         logger.info("Starting proxy on %s (model aliases: %s)", local_url, aliases)
