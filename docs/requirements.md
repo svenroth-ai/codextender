@@ -27,6 +27,7 @@ Lightweight requirements list (FR/AC format). Each requirement has an ID, a one-
 | [FR-12](#fr-12-liveness-and-model-discovery-for-external-tooling) | Liveness + model discovery for external tooling |
 | [FR-13](#fr-13-stable-prompt-cache-key-per-conversation) | Stable prompt-cache key per conversation |
 | [FR-14](#fr-14-web-search-through-codex) | Web search through Codex |
+| [FR-15](#fr-15-choose-the-auto-mode-judge) | Choose the auto mode judge |
 
 ---
 
@@ -248,3 +249,22 @@ separate search provider.
 
 **Limitation:** The proxy does not forward the caller's `max_uses` limit to
 Codex. See [the Messages API spec](spec.md#post-v1messages--anthropic-messages-api).
+
+## FR-15: Choose the auto mode judge
+
+The judge decides how often an unattended session is stopped. A user can pick
+one outside the Codex backend without changing anything else in the session.
+
+**Acceptance criteria**
+- `--classifier-model` and `CODEXTENDER_CLASSIFIER_MODEL` accept a Codex slug,
+  `openrouter/<slug>`, `claude-cli/<model alias>` and `off`. The flag wins. The
+  default is `codex-auto-review`. The variable also reaches a proxy started by
+  the Windows scripts.
+- The startup output names the judge and its route.
+- A missing OpenRouter key or a missing or logged-out `claude` CLI stops the
+  start with a clear message. The key is never logged.
+- The `claude` judge uses the user's login, cannot call this proxy, has no
+  tools, hooks, MCP servers or instructions, and saves no session.
+- For the two non-Codex routes, a call without a verdict is blocked. No other
+  judge or provider is asked.
+

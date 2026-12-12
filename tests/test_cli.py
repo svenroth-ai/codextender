@@ -41,6 +41,7 @@ def test_cli_binds_loopback_even_when_host_env_is_set(monkeypatch, tmp_path):
     assert patch_settings == [{
         "classifier_transcript_line_char_limit": 3000,
         "classifier_transcript_char_budget": 26000,
+        "block_without_verdict": False,
     }]
 
 

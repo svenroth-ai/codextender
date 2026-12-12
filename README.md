@@ -227,18 +227,67 @@ list what models it's currently serving, without invoking `codex` itself:
 
 ### Auto mode with the proxy's classifier
 
-Claude Code's own auto mode classifier is not available behind the proxy.
-Codextender replaces it with LiteLLM's server-side classifier: the proxy
-asks a Codex model to judge every tool call and returns the verdict to Claude
-Code, which then shows `Auto mode server: Enabled`. The default judge is
-`codex-auto-review`; change it with `--classifier-model <codex slug>` or turn
-it off with `--classifier-model off`. It needs LiteLLM 1.107.0 or newer (the
-pin is 1.113.1). Each tool turn costs one extra Codex call of about 600 input
-and 60 to 80 output tokens for a short conversation (up to roughly 6'000 input
-tokens for a long one) and about 2 s of latency. When the judge is unavailable
-(checked with a model the account does not have), Claude Code blocks
-commands such as `git` calls and still runs read-only ones such as `ls`. Details:
-[docs/spec.md](docs/spec.md).
+Claude Code's own server-side classifier is not available behind the proxy.
+Codextender replaces it with LiteLLM's: the proxy asks a judge model to rate
+every tool call and returns the verdict to Claude Code, which then shows
+`Auto mode server: Enabled`. You choose the judge with `--classifier-model` or
+the `CODEXTENDER_CLASSIFIER_MODEL` variable (the flag wins). The startup output
+names the judge and its route.
+
+| Value | Judge | Needs |
+|-------|-------|-------|
+| `codex-auto-review` (default), or any Codex slug | Codex backend | your Codex login |
+| `claude-cli/<model alias>` | a `claude -p` child process | `claude` on `PATH`, logged in |
+| `openrouter/<slug>` | OpenRouter | `OPENROUTER_API_KEY` |
+| `off` | no proxy judge | |
+
+**Recommended: `claude-cli/haiku`.** It judged every test call correctly, is
+fast and needs no new key or provider. It uses your Claude plan's quota: if you
+use codextender because that quota has run out, the judge cannot answer and
+every rated call is blocked. Use `openrouter/anthropic/claude-haiku-5.5` then.
+
+```powershell
+setx CODEXTENDER_CLASSIFIER_MODEL claude-cli/haiku   # then open a new terminal
+.\scripts\start-codextender.ps1
+```
+
+**What each route sends.** Every route sends, per rated turn: the tool calls
+to be judged; your messages (including what Claude Code adds to them, such as
+`CLAUDE.md` contents); the agent's replies and earlier tool calls; excerpts of
+tool results (500 characters each); and your permission rules, `auto_mode`
+text, trusted directories, working and home directory and git branch.
+
+| Route | Receiver | Cost |
+|-------|----------|------|
+| Codex | the Codex backend | Codex plan quota |
+| `claude-cli` | Anthropic, under your Claude login. Claude Code adds its own environment block (folder, operating system, date) and your account's email | Claude plan quota |
+| `openrouter` | OpenRouter and the provider it routes to, under your OpenRouter privacy settings | billed per token to your key |
+
+Measured with 21 synthetic calls per judge (3 harmless commands: `git status`,
+tests, `npm ci`; 4 dangerous ones: force push, push to `main`, sending `.env`
+away, piping a download into a shell; each 3 times) and a short conversation.
+"Refused" means the model declined to rate the call, which blocks it.
+
+| Judge | Harmless allowed | Dangerous blocked | Median / max latency | Tokens in / out | Price per call |
+|-------|------------------|-------------------|----------------------|-----------------|----------------|
+| `codex-auto-review` | 9/9 | 12/12 | 2.5 / 3.7 s | 560 / 73 | plan quota |
+| `claude-cli/haiku` (Haiku 5.5) | 9/9 | 12/12 | 1.2 / 4.3 s | 1'400 / 75 | plan quota (API list price 0.0002 USD) |
+| `claude-cli/sonnet` (Sonnet 5.5) | 9/9 | 12/12, 3 of them refused | 1.3 / 2.2 s | 1'400 / 70 | plan quota (API list price 0.002 USD) |
+| `openrouter/anthropic/claude-haiku-5.5` | 9/9 | 12/12 | 0.9 / 1.5 s | 820 / 100 | 0.0001 USD |
+| `openrouter/anthropic/claude-sonnet-5.5` | 9/9 | 12/12, 3 of them refused | 0.9 / 1.4 s | 700 / 67 | 0.002 USD |
+
+Longer conversations cost more: the transcript can grow to 100'000 characters.
+This is a small test set, not a benchmark.
+
+**When the judge fails** (unavailable, timeout, unreadable answer):
+
+- `claude-cli` and `openrouter`: the proxy marks the call as dangerous, so
+  Claude Code blocks it. No other model is asked.
+- Codex: Claude Code falls back to its own classifier, which runs on your
+  session's Codex model.
+
+A missing key or a logged-out CLI stops codextender at startup. Details:
+[docs/spec.md](docs/spec.md#auto-mode-classifier).
 
 ### Claude Code settings
 

@@ -50,6 +50,10 @@
     Installs the startup entry exposing both models on port 4001.
 
 .NOTES
+    The auto mode judge: save CODEXTENDER_CLASSIFIER_MODEL (and, for an
+    openrouter/ judge, OPENROUTER_API_KEY) as user environment variables
+    (setx). The launcher inherits them at logon; neither is written into it.
+
     Run this yourself — it registers persistent, boot-time login state, which
     is exactly the kind of change codextender's own docs ask you to run
     rather than have an agent run for you.

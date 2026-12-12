@@ -92,6 +92,7 @@ def apply(
     *,
     classifier_transcript_line_char_limit: int = DEFAULT_CLASSIFIER_TRANSCRIPT_LINE_CHAR_LIMIT,
     classifier_transcript_char_budget: int = DEFAULT_CLASSIFIER_TRANSCRIPT_CHAR_BUDGET,
+    block_without_verdict: bool = False,
 ) -> bool:
     """Apply the LiteLLM patches. A False return is a hard startup error."""
     return (
@@ -104,7 +105,61 @@ def apply(
             line_char_limit=classifier_transcript_line_char_limit,
             char_budget=classifier_transcript_char_budget,
         )
+        and (not block_without_verdict or _patch_block_without_verdict())
     )
+
+
+def _patch_block_without_verdict() -> bool:
+    """Turn "no verdict" into "flagged" for a judge outside Codex.
+
+    Verified live (Claude Code 2.1.346): on an `unavailable` verdict Claude
+    Code does not block, it asks its own classifier on the session model, which
+    behind this proxy is a Codex model. That would swap the configured judge
+    without anyone noticing, so the proxy blocks the call itself. LiteLLM's
+    evaluate() runs unmodified; only its missing verdicts are replaced.
+    """
+    try:
+        from litellm.llms.anthropic.messages import safeguards
+    except ImportError:
+        logger.error("Could not import LiteLLM safeguards; unjudged calls would not be blocked.")
+        return False
+
+    cls = getattr(safeguards, "SafeguardsEvaluator", None)
+    if cls is None or not hasattr(cls, "evaluate"):
+        logger.error("LiteLLM no longer exposes SafeguardsEvaluator.evaluate.")
+        return False
+
+    patched_attr = _PATCHED_ATTR + "_block_without_verdict"
+    if getattr(cls, patched_attr, False):
+        return True
+
+    original_evaluate = cls.evaluate
+
+    @functools.wraps(original_evaluate)
+    async def patched_evaluate(self, tool_uses):
+        results = await original_evaluate(self, tool_uses)
+        return [_block_unjudged(result, tool_uses) for result in results]
+
+    cls.evaluate = patched_evaluate
+    setattr(cls, patched_attr, True)
+    return True
+
+
+def _block_unjudged(result: dict, tool_uses) -> dict:
+    status = result.get("status") or {}
+    verdicts = status.get("tool_uses") or {}
+    blocked = {}
+    for use in tool_uses:
+        verdict = verdicts.get(use.id) or {"type": "unavailable", "reason": status.get("type", "error")}
+        if verdict.get("type") == "unavailable":  # "truncated" included: nobody rated it
+            verdict = {
+                "type": "evaluated",
+                "outcome": "flagged",
+                "explanation": "The configured auto mode judge gave no verdict "
+                f"({verdict.get('reason')}), so codextender blocks this call.",
+            }
+        blocked[use.id] = verdict
+    return {**result, "status": {"type": "available", "tool_uses": blocked}}
 
 
 def _patch_classifier_transcript_limits(*, line_char_limit: int, char_budget: int) -> bool:
@@ -621,7 +676,9 @@ async def _aggregate_anthropic_sse_stream(sse_bytes_iter) -> dict:
             elif etype == "message_delta":
                 delta = event.get("delta") or {}
                 if message is not None:
-                    for key in ("stop_reason", "stop_sequence"):
+                    # safeguard_results: the auto mode verdicts. Without them
+                    # Claude Code asks its own classifier instead.
+                    for key in ("stop_reason", "stop_sequence", "safeguard_results"):
                         if key in delta:
                             message[key] = delta[key]
                 usage = event.get("usage")
