@@ -134,7 +134,12 @@ deployment for it. OpenRouter is a built-in LiteLLM provider. The `claude` CLI
 is a custom provider registered through `litellm.custom_provider_map`, so
 LiteLLM's classifier, transcript and verdict parsing stay unchanged. For the
 two non-Codex routes a patch on `SafeguardsEvaluator.evaluate` turns a missing
-verdict into a block. Token refresh only updates deployments that point at the
+verdict into a block.
+
+For every route a second patch (`rules.py`, `_patch_classifier_rules`) puts the
+operator's auto mode rules into LiteLLM's `CLASSIFIER_SYSTEM_PROMPT` and removes
+repository-sourced entries from the context before `render_classifier_context`
+renders it. LiteLLM still builds the call and reads the verdict. Token refresh only updates deployments that point at the
 Codex backend, so the Codex token never reaches another provider.
 
 ## Background token refresh

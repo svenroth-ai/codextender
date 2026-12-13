@@ -9,6 +9,11 @@ from codextender import cli
 from codextender.auth import CodexCredentials
 
 
+class _Rules:
+    def current(self):
+        return None
+
+
 def test_cli_binds_loopback_even_when_host_env_is_set(monkeypatch, tmp_path):
     monkeypatch.setenv("HOST", "0.0.0.0")
     monkeypatch.setenv("NUM_WORKERS", "2")
@@ -20,6 +25,8 @@ def test_cli_binds_loopback_even_when_host_env_is_set(monkeypatch, tmp_path):
         return True
 
     monkeypatch.setattr(cli.patch, "apply", capture_patch)
+    rule_source = _Rules()
+    monkeypatch.setattr(cli, "RuleSource", lambda: rule_source)
     monkeypatch.setattr(cli.patch, "install_unknown_model_hint", lambda _aliases: None)
     monkeypatch.setattr(cli, "load_credentials", lambda: CodexCredentials(uuid4().hex, None))
     launches = []
@@ -42,7 +49,18 @@ def test_cli_binds_loopback_even_when_host_env_is_set(monkeypatch, tmp_path):
         "classifier_transcript_line_char_limit": 3000,
         "classifier_transcript_char_budget": 26000,
         "block_without_verdict": False,
+        "rules": rule_source,
     }]
+
+
+def test_cli_refuses_to_start_without_readable_rules(monkeypatch, caplog):
+    class Unreadable:
+        def current(self):
+            raise cli.RulesError("settings.json is not valid JSON")
+
+    monkeypatch.setattr(cli, "RuleSource", Unreadable)
+    assert cli.main([]) == 1
+    assert "settings.json is not valid JSON" in caplog.text
 
 
 @pytest.mark.parametrize("flag", [

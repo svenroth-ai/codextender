@@ -28,6 +28,7 @@ Lightweight requirements list (FR/AC format). Each requirement has an ID, a one-
 | [FR-13](#fr-13-stable-prompt-cache-key-per-conversation) | Stable prompt-cache key per conversation |
 | [FR-14](#fr-14-web-search-through-codex) | Web search through Codex |
 | [FR-15](#fr-15-choose-the-auto-mode-judge) | Choose the auto mode judge |
+| [FR-16](#fr-16-the-judge-follows-the-operators-auto-mode-rules) | The judge follows the operator's auto mode rules |
 
 ---
 
@@ -268,3 +269,22 @@ one outside the Codex backend without changing anything else in the session.
 - For the two non-Codex routes, a call without a verdict is blocked. No other
   judge or provider is asked.
 
+## FR-16: The judge follows the operator's auto mode rules
+
+A judge that does not know the operator's standing rules blocks normal work.
+One that takes rules from a repository lets the repository permit itself
+anything.
+
+**Acceptance criteria**
+- The judge's instructions hold the `hard_deny`, `soft_deny`, `allow` and
+  `environment` lists that `claude auto-mode config` prints, with the
+  precedence of the auto mode documentation. No rule text is kept in this
+  repository.
+- A changed settings file or an updated Claude Code takes effect without a
+  proxy restart.
+- If the rules cannot be read, codextender does not start, and a running proxy
+  blocks every rated call without asking the judge. Both say why.
+- Permission allow rules and additional directories from a repository's
+  settings files do not reach the judge. Its deny and ask rules do.
+- `CLAUDE.md` files, tool results and other text the user did not type can
+  restrict, never permit.

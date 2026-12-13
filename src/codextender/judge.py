@@ -202,8 +202,10 @@ class ClaudeCliJudge(CustomLLM):
         )
         # nosemgrep: python.lang.security.audit.logging.logger-credential-leak.python-logger-credential-disclosure -- token counts, not credentials
         logger.info(
-            "claude-cli/%s: %s ms, %d input and %d output tokens, API list price %s USD",
-            alias, answer.get("duration_ms"), input_tokens, output_tokens, answer.get("total_cost_usd"),
+            "claude-cli/%s: %s ms, %d input (%d from cache, %d written to it) and %d output tokens, "
+            "API list price %s USD",
+            alias, answer.get("duration_ms"), input_tokens, usage.get("cache_read_input_tokens") or 0,
+            usage.get("cache_creation_input_tokens") or 0, output_tokens, answer.get("total_cost_usd"),
         )  # fmt: skip
         return model_response
 

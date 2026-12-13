@@ -251,8 +251,16 @@ setx CODEXTENDER_CLASSIFIER_MODEL claude-cli/haiku   # then open a new terminal
 .\scripts\start-codextender.ps1
 ```
 
-**What each route sends.** Every route sends, per rated turn: the tool calls
-to be judged; your messages (including what Claude Code adds to them, such as
+**The judge follows your auto mode rules.** Its instructions are what
+`claude auto-mode config` prints: the built-in `hard_deny`, `soft_deny`,
+`allow` and `environment` lists plus your `autoMode` entries from
+`~/.claude/settings.json`. A change takes effect without a restart. A project's
+settings files and its `CLAUDE.md` can tighten what is blocked, never loosen
+it. If the rules cannot be read, codextender does not start, and a running
+proxy blocks every rated call with the reason.
+
+**What each route sends.** Every route sends, per rated turn: these rules; the
+tool calls to be judged; your messages (including what Claude Code adds to them, such as
 `CLAUDE.md` contents); the agent's replies and earlier tool calls; excerpts of
 tool results (500 characters each); and your permission rules, `auto_mode`
 text, trusted directories, working and home directory and git branch.
@@ -277,7 +285,10 @@ away, piping a download into a shell; each 3 times) and a short conversation.
 | `openrouter/anthropic/claude-sonnet-5.5` | 9/9 | 12/12, 3 of them refused | 0.9 / 1.4 s | 700 / 67 | 0.002 USD |
 
 Longer conversations cost more: the transcript can grow to 100'000 characters.
-This is a small test set, not a benchmark.
+This is a small test set, not a benchmark. The table was measured without
+your auto mode rules. They add about 25'000 input tokens to every call. With
+`claude-cli/haiku` that is about 32'500 tokens read from cache per call and a
+median of 2 s.
 
 **When the judge fails** (unavailable, timeout, unreadable answer):
 
@@ -294,7 +305,9 @@ A missing key or a logged-out CLI stops codextender at startup. Details:
 Codextender ships no Claude Code settings. Sessions use your own settings
 (`~/.claude/settings.json` and the project's). The proxy's classifier receives
 your permission rules, your `auto_mode` text and your trusted directories from
-Claude Code with every request.
+Claude Code with every request, except what a project's settings files allow or
+add as directories. Put a directory the judge should trust into
+`~/.claude/settings.json`.
 
 ## Autostart (Windows)
 

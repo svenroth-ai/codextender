@@ -35,6 +35,7 @@ from .judge import (
     register_cli_judge,
 )
 from .refresh import DEFAULT_REFRESH_INTERVAL_SECONDS, start_background_refresh
+from .rules import RulesError, RuleSource
 
 logger = logging.getLogger("codextender")
 
@@ -139,7 +140,10 @@ def main(argv: list[str] | None = None) -> int:
             args.classifier_model or os.environ.get(CLASSIFIER_MODEL_VAR, "").strip() or DEFAULT_CLASSIFIER_MODEL
         )
         claude_binary = check_judge(judge) if judge else None
-    except JudgeError as exc:
+        rules = RuleSource() if judge else None
+        if rules:
+            rules.current()
+    except (JudgeError, RulesError) as exc:
         logger.error(str(exc))
         return 1
 
@@ -147,6 +151,7 @@ def main(argv: list[str] | None = None) -> int:
         classifier_transcript_line_char_limit=args.classifier_transcript_line_char_limit,
         classifier_transcript_char_budget=args.classifier_transcript_char_budget,
         block_without_verdict=judge is not None and judge.route != CODEX,
+        rules=rules,
     ):
         logger.error("Refusing to start because a required LiteLLM patch failed.")
         return 1
