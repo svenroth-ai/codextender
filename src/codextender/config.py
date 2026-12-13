@@ -143,12 +143,17 @@ def render_config_yaml(
     if judge:
         if judge.route == CODEX:
             classifier = entry(CLASSIFIER_DEPLOYMENT, judge.model, via_responses=True)
+            # Codex caches by this header (see patch._inject_cache_key); the
+            # classifier's long instructions are the same on every call.
+            classifier["litellm_params"]["extra_headers"] = {**extra_headers, "session_id": CLASSIFIER_DEPLOYMENT}
         else:
             params = {
                 OPENROUTER: {
                     "model": f"openrouter/{judge.model}",
                     "api_base": OPENROUTER_API_BASE,
                     "api_key": f"os.environ/{OPENROUTER_KEY_VAR}",  # never written to disk
+                    # The instructions are long and the same on every call.
+                    "cache_control_injection_points": [{"location": "message", "role": "system"}],
                 },
                 CLAUDE_CLI: {"model": f"{CLI_PROVIDER}/{judge.model}"},
             }[judge.route]

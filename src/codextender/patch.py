@@ -73,6 +73,7 @@ these patches without a deliberate version bump + re-verification here first.
 
 from __future__ import annotations
 
+import asyncio
 import functools
 import logging
 from collections.abc import AsyncIterable, Mapping
@@ -81,6 +82,7 @@ from .config import (
     DEFAULT_CLASSIFIER_TRANSCRIPT_CHAR_BUDGET,
     DEFAULT_CLASSIFIER_TRANSCRIPT_LINE_CHAR_LIMIT,
 )
+from .rules import RulesError, RuleSource, sanitize_context
 from .web_search import SearchSourceStream, has_domain_filter
 
 logger = logging.getLogger("codextender.patch")
@@ -93,6 +95,7 @@ def apply(
     classifier_transcript_line_char_limit: int = DEFAULT_CLASSIFIER_TRANSCRIPT_LINE_CHAR_LIMIT,
     classifier_transcript_char_budget: int = DEFAULT_CLASSIFIER_TRANSCRIPT_CHAR_BUDGET,
     block_without_verdict: bool = False,
+    rules: RuleSource | None = None,
 ) -> bool:
     """Apply the LiteLLM patches. A False return is a hard startup error."""
     return (
@@ -106,7 +109,68 @@ def apply(
             char_budget=classifier_transcript_char_budget,
         )
         and (not block_without_verdict or _patch_block_without_verdict())
+        and (rules is None or _patch_classifier_rules(rules))
     )
+
+
+_ANSWER_FORMAT_MARKER = "Reply with only a JSON object"
+
+
+def _patch_classifier_rules(rules: RuleSource) -> bool:
+    """Give LiteLLM's classifier the operator's auto mode rules as instructions.
+
+    LiteLLM's built-in instructions never say that the rules in the session's
+    context apply. This replaces them with the rules Claude Code prints (see
+    rules.py), keeping LiteLLM's own answer format, and removes what a
+    repository contributed to the classifier context. LiteLLM builds and reads
+    the classifier call as before. Without readable rules every call is
+    flagged, and no judge is asked.
+    """
+    try:
+        from litellm.llms.anthropic.messages import safeguards
+    except ImportError:
+        logger.error("Could not import LiteLLM safeguards; auto mode rules not applied.")
+        return False
+
+    cls = getattr(safeguards, "SafeguardsEvaluator", None)
+    prompt = getattr(safeguards, "CLASSIFIER_SYSTEM_PROMPT", "")
+    original_render = getattr(safeguards, "render_classifier_context", None)
+    if cls is None or original_render is None or _ANSWER_FORMAT_MARKER not in prompt:
+        logger.error("LiteLLM safeguards changed; auto mode rules not applied.")
+        return False
+
+    patched_attr = _PATCHED_ATTR + "_classifier_rules"
+    if getattr(cls, patched_attr, False):
+        return True
+
+    answer_format = prompt[prompt.index(_ANSWER_FORMAT_MARKER) :]
+    original_evaluate = cls.evaluate
+
+    @functools.wraps(original_render)
+    def patched_render(classifier_context):
+        return original_render(sanitize_context(classifier_context, rules.last))
+
+    @functools.wraps(original_evaluate)
+    async def patched_evaluate(self, tool_uses):
+        if tool_uses:
+            try:
+                current = await asyncio.to_thread(rules.current)
+            except RulesError as exc:
+                logger.error("auto mode rules unreadable, blocking: %s", exc)
+                return _all_flagged(tool_uses, f"codextender cannot read the auto mode rules: {exc}")
+            safeguards.CLASSIFIER_SYSTEM_PROMPT = current.system_prompt(answer_format)
+        return await original_evaluate(self, tool_uses)
+
+    safeguards.render_classifier_context = patched_render
+    cls.evaluate = patched_evaluate
+    setattr(cls, patched_attr, True)
+    return True
+
+
+def _all_flagged(tool_uses, explanation: str) -> list[dict]:
+    verdict = {"type": "evaluated", "outcome": "flagged", "explanation": explanation}
+    status = {"type": "available", "tool_uses": {use.id: dict(verdict) for use in tool_uses}}
+    return [{"type": "dangerous_tool_use", "status": status}]
 
 
 def _patch_block_without_verdict() -> bool:

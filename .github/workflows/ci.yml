@@ -37,7 +37,7 @@ jobs:
 
       # All LiteLLM patches must apply against the pinned version.
       - name: Patch smoke test
-        run: python -c "import sys; from codextender import patch; sys.exit(0 if patch.apply() else 1)"
+        run: python -c "import sys; from codextender import patch, rules; sys.exit(0 if patch.apply(block_without_verdict=True, rules=rules.RuleSource()) else 1)"
 
       - name: Unit tests
         run: pytest -q

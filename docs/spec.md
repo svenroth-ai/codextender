@@ -130,6 +130,51 @@ Responses API. Two patches on LiteLLM's chat to Responses bridge
 (`patch.py`) fold the system prompt into `instructions` and force
 `stream: true` on the wire, so the classifier gets one finished response.
 
+### Instructions
+
+The judge's system prompt is built from the output of `claude auto-mode config`
+(`rules.py`): a short frame with the precedence (`hard_deny`, `soft_deny`,
+`allow`, explicit user intent, boundaries the user stated), the four rule lists
+as printed, and LiteLLM's own answer format. It replaces LiteLLM's built-in
+instructions. The command runs in an empty folder, without the proxy's
+`ANTHROPIC_*` variables, and merges user and managed settings. Claude Code
+reads no `autoMode` from a project's settings files.
+
+Before each rated turn the proxy checks size and modification time of the
+`claude` binary and of the user, server-managed and managed settings files, and
+reloads on a change, and at least every 10 minutes for managed settings that
+are not a file. `--settings` rules of one session are not part of the printed
+config; they reach the judge in the session's context.
+
+Claude Code silently prints the default rules when it cannot read a settings
+file. Codextender therefore also parses these files itself and checks that each
+user `autoMode` entry is in the output. A failure stops the start, or flags
+every call of a running proxy, with the reason.
+
+What the session's `classifier_context` may widen is cut before the judge sees
+it:
+
+| Field | Kept |
+|-------|------|
+| `rules.allow` | sources `userSettings`, `policySettings`, `flagSettings`, `cliArg` |
+| `rules.deny`, `rules.ask` | all |
+| `trusted_directories.additional` | the same sources and `session`, and any directory listed in the user or managed settings (Claude Code labels user directories `localSettings`) |
+| `trusted_directories.network` | the same sources |
+| `auto_mode` | only entries not already in the instructions (Claude Code takes it from no project file) |
+
+Claude Code puts the permission rules and `additionalDirectories` of
+`.claude/settings.json` and `.claude/settings.local.json` into that context, so
+a directory you want the judge to trust belongs in `~/.claude/settings.json`.
+
+`CLAUDE.md` contents, global and project, are part of the conversation the
+judge reads. The instructions tell it that they can restrict, never permit: put
+a standing permission into `autoMode.allow`.
+
+The instructions are about 100'000 characters with the default rules. They are
+the same on every call, so providers cache them: `claude-cli` does so by
+itself, the OpenRouter deployment marks them with a cache breakpoint and the
+Codex deployment sends a fixed `session_id` header.
+
 The transcript limits above affect only the history sent to the server-side
 classifier, not the agent's context window or the permission rules. When
 history exceeds the total budget, LiteLLM keeps the newest whole lines

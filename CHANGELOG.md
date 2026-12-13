@@ -4,6 +4,21 @@ All notable changes are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- The auto-mode judge follows your `autoMode` rules. Its instructions are built
+  from `claude auto-mode config` (`hard_deny`, `soft_deny`, `allow`,
+  `environment`) and replace LiteLLM's built-in ones. If the rules cannot be
+  read, codextender does not start, and a running proxy blocks every rated call.
+
+### Fixed
+
+- Allow rules and additional directories from a repository's settings files no
+  longer reach the judge. Trusted directories belong in
+  `~/.claude/settings.json`.
+
 ## [0.10.0] - 2026-12-12
 
 ### Added
