@@ -30,7 +30,7 @@ jobs:
 
       # A private repo without code scanning fails the SARIF upload. The
       # analysis still runs; once the repo is public the upload succeeds.
-      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934  # v4
+      - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3  # v4
         continue-on-error: true
         with:
           category: "/language:python"
